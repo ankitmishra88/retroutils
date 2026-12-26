@@ -1,8 +1,8 @@
 # RetroUtils
 
-[Open the image converter](https://ankitmishra88.github.io/retroutils/) · [Deployment runs](https://github.com/ankitmishra88/retroutils/actions/workflows/pages.yml)
+[Image converter](https://ankitmishra88.github.io/retroutils/) · [Background remover](https://ankitmishra88.github.io/retroutils/#background-remover) · [Deployment runs](https://github.com/ankitmishra88/retroutils/actions/workflows/pages.yml)
 
-Convert, resize, and compress images in the browser. RetroUtils is a static React and TypeScript application built with Vite and Tailwind CSS. A Web Worker handles image decoding, resizing, encoding, previews, EXIF handling, and ZIP creation. It loads WebAssembly codecs on demand.
+Convert, resize, compress, and remove image backgrounds in the browser. RetroUtils is a static React and TypeScript application built with Vite and Tailwind CSS. A Web Worker handles image decoding, resizing, encoding, previews, EXIF handling, and ZIP creation. It loads WebAssembly codecs on demand.
 
 ## Convert an image
 
@@ -11,6 +11,17 @@ Convert, resize, and compress images in the browser. RetroUtils is a static Reac
 3. Leave **Remove EXIF metadata** checked to omit the original camera and location details.
 4. Convert, select **Compare** to review the before and after images, then save individual results or download the ZIP. Conflicting filenames are numbered. Files that fail are identified separately and never replace successful results.
 5. **Reset** restores the settings and keeps the originals. **Clear all** cancels ongoing work and releases the queue. Changing conversion settings discards the current results, so save any copies you want to keep first.
+
+## Remove a background
+
+1. Open **Background remover** and add a single image or batch. Switching tools keeps your source files and resets export settings. Save any previous results first.
+2. Leave **Transparent** selected for a PNG cutout. Choose a preset or use the eyedropper to pick a custom background color. JPG becomes available with a solid background.
+3. Choose **Remove background**. Compare the original and result. Changing color, size, compression, or format reuses the current subject mask when you select **Apply changes**. Changing **Fast mode** recomputes the mask.
+4. Download a file with the `-cutout` suffix or save the batch as a ZIP. **Clear all** stops the worker and releases the images, masks, and model session.
+
+The first removal loads about 59 MB of assets before HTTP compression. The model and runtime are served by the app itself and can be cached by the browser. Standard conversions never request them. A single-threaded WebAssembly session runs inside the conversion worker without an inference service. The full-detail mask uses a 1024 × 1024 input. **Fast mode** uses 640 × 640 for lower memory use. Both preserve the source dimensions unless you choose to resize or export an icon.
+
+Use a photo with one clear subject. Fine hair, glass, shadows, busy scenes, and subjects that blend into the background can leave gaps or halos. Review the preview before downloading. On memory-constrained devices, try Fast mode. The model is [IS-Net](https://github.com/xuebinqin/DIS) with [quantized weights, attribution, and license details](src/assets/NOTICE.md), run using ONNX Runtime Web. The model file is included in this repository.
 
 ## Format support
 
@@ -33,7 +44,7 @@ The same ten formats can be selected as destinations for any supported still ima
 
 ## Privacy and resource use
 
-- The browser requests the app, fonts, and lazily loaded codecs from the same static site. The app makes no requests containing image data, filenames, EXIF, or conversion results. No account, server-side conversion, analytics, external font service, or API key is needed.
+- The browser requests the app, fonts, lazily loaded codecs, and optional segmentation model from the same static site. The app makes no requests containing image data, filenames, EXIF, or conversion results. No account, server-side conversion, analytics, external font service, or API key is needed.
 - The app only persists the theme preference in local storage. Files and previews are kept in the browser session. Downloaded copies remain on the device.
 - By default the source EXIF is discarded. Opting in to preservation can copy GPS coordinates, dates, camera details, and other standard tags into JPG, PNG, WebP, HEIC, AVIF, or TIFF. The metadata writer updates dimensions and normalizes orientation. It omits obsolete thumbnails, private MakerNotes, and XMP. A warning identifies failed or unsupported metadata transfers.
 - Work runs sequentially to avoid decoding an entire batch simultaneously. Browser memory, canvas dimensions, and codec support set practical limits. Classic ZIP archives support up to 65,535 entries and less than 4 GiB. If an archive is too large, download the individual images or split the batch.
@@ -67,7 +78,7 @@ npx playwright install chromium firefox webkit
 npm run test:e2e
 ```
 
-Vitest covers image headers, alpha, PNG checksums, EXIF, TIFF orientation, resizing, and filename collisions. Playwright exercises all 100 source and destination pairs in Chromium, Firefox, and WebKit. The suite downloads ZIPs and decodes the contents to check dimensions, sampled colors, and transparency. It also checks drag and drop, errors, phone layout, resets, theme persistence, quick conversions, metadata, comparison previews, and quality changes. Firefox uses a disposable test profile configured to save WebP and AVIF downloads instead of also opening them in its viewer.
+Vitest covers image headers, alpha, PNG checksums, EXIF, TIFF orientation, resizing, and filename collisions. Playwright exercises all 100 source and destination pairs in Chromium, Firefox, and WebKit. The suite downloads ZIPs and decodes the contents to check dimensions, sampled colors, and transparency. It also checks drag and drop, errors, phone layout, resets, theme persistence, quick conversions, metadata, comparison previews, and quality changes. Background tests check transparent and opaque output, recoloring, lazy loading, batch exports, and model download failures. Firefox uses a disposable test profile configured to save WebP and AVIF downloads instead of also opening them in its viewer.
 
 Small synthetic fixtures are included. The optional full-resolution iPhone test skips unless you set `HEIC_FIXTURE` to a local path. It verifies JPG, PNG, and WebP conversions. Supply `HEIC_SIZE` as the expected upright dimensions if different from 3024x4032. The third-party photographs are excluded from the repository.
 

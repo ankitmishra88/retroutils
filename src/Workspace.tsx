@@ -12,15 +12,17 @@ import {
   Lock,
   Maximize2,
   RotateCcw,
+  Scissors,
   SlidersHorizontal,
   Trash2,
   Unlock,
   X,
 } from 'lucide-react'
-import { bytes, defaultOptions, formatList, formats, targetSize } from './formats'
+import { bytes, formatList, formats, targetSize } from './formats'
 import type { Format, Preview, Size, Options } from './types'
 import { useUrl, type Converter, type Item } from './useConverter'
 import { Dialog } from './Dialog'
+import { BackgroundPicker, CutoutPreview } from './Cutout'
 
 const notes: Partial<Record<Format, string>> = {
   jpg: 'Transparent areas will be white.',
@@ -63,15 +65,17 @@ function Compare({ item, close }: { item: Item; close: () => void }) {
 function Row({ item, name, converter }: { item: Item; name: string; converter: Converter }) {
   const { file, input, output, status, progress = 0 } = item
   const [open, setOpen] = useState(false)
+  const single = converter.items.length === 1
+  const hero = single && converter.options.removeBackground
   const before = useUrl(input?.preview)
   const after = useUrl(output?.preview)
-  const single = converter.items.length === 1
   const url = useUrl(!single ? output?.blob : undefined)
   const change = output ? Math.round((100 * (output.blob.size - file.size)) / file.size) : 0
   return (
     <li data-status={status} className="file-row">
+      {hero && input && <CutoutPreview item={item} fill={converter.options.fill} />}
       <div className="flex gap-3 items-center">
-        {input ? (
+        {hero && input ? null : input ? (
           <button
             type="button"
             className="thumb checker"
@@ -117,6 +121,11 @@ function Row({ item, name, converter }: { item: Item; name: string; converter: C
             )}
           </div>
           {status === 'loading' && <p className="text-xs muted mt-1">Reading image…</p>}
+          {status === 'converting' && item.stage && (
+            <p className="muted text-xs mt-2" role="status">
+              {item.stage}
+            </p>
+          )}
           {status === 'converting' && (
             <div className="flex items-center mt-2 gap-2 text-xs accent-text">
               <progress value={progress} max={100} aria-label={'Converting ' + file.name} />
@@ -179,6 +188,16 @@ function Settings({ converter: c }: { converter: Converter }) {
     o.resize && ![o.width, o.height].every((n) => Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff)
   const retry = c.items.filter((i) => i.status === 'error' && i.input).length
   const count = c.ready.length + retry
+  const needsMask = o.removeBackground && c.items.some((i) => i.input && !i.mask)
+  const action = needsMask
+    ? count > 1
+      ? 'Remove ' + count + ' backgrounds'
+      : 'Remove background'
+    : o.removeBackground
+      ? 'Apply changes'
+      : count > 1
+        ? 'Convert ' + count + ' images'
+        : 'Convert image'
   const more = c.items.some((i) => i.input?.format === 'gif' || i.input?.format === 'tiff')
   const actual = source && targetSize(source, o)
   const total = c.items.filter((i) => i.input).length
@@ -192,12 +211,13 @@ function Settings({ converter: c }: { converter: Converter }) {
           <SlidersHorizontal size={18} className="accent-text" />
           Settings
         </h2>
-        <button className="text-button muted" onClick={() => configure(defaultOptions)} disabled={c.busy}>
+        <button className="text-button muted" onClick={c.reset} disabled={c.busy}>
           <RotateCcw size={14} />
           Reset
         </button>
       </div>
       <fieldset disabled={c.busy}>
+        {o.removeBackground && <BackgroundPicker converter={c} />}
         <label className="field">
           Output format
           <span className="select-wrap">
@@ -206,11 +226,13 @@ function Settings({ converter: c }: { converter: Converter }) {
               value={o.format}
               onChange={(e) => configure({ format: e.target.value as Format })}
             >
-              {formatList.map((f) => (
-                <option value={f} key={f}>
-                  {formats[f]}
-                </option>
-              ))}
+              {formatList
+                .filter((f) => !(o.removeBackground && !o.fill && f === 'jpg'))
+                .map((f) => (
+                  <option value={f} key={f}>
+                    {formats[f]}
+                  </option>
+                ))}
             </select>
             <ChevronDown size={17} />
           </span>
@@ -249,7 +271,9 @@ function Settings({ converter: c }: { converter: Converter }) {
             />
           </label>
         )}
-        {notes[o.format] && <p className="text-xs muted -mt-1">{notes[o.format]}</p>}
+        {notes[o.format] && !o.removeBackground && (
+          <p className="text-xs muted -mt-1">{notes[o.format]}</p>
+        )}
         <label className="check">
           <input
             type="checkbox"
@@ -328,18 +352,18 @@ function Settings({ converter: c }: { converter: Converter }) {
           >
             {c.loading || c.converting ? (
               <LoaderCircle size={18} className="animate-spin" />
+            ) : o.removeBackground ? (
+              <Scissors size={18} />
             ) : (
               <ArrowRightLeft size={18} />
             )}
             {c.loading
               ? 'Reading images…'
               : c.converting
-                ? 'Converting ' + percent + '%'
+                ? (o.removeBackground ? 'Processing ' : 'Converting ') + percent + '%'
                 : retry
                   ? 'Retry conversion'
-                  : count > 1
-                    ? 'Convert ' + count + ' images'
-                    : 'Convert image'}
+                  : action}
           </button>
         ) : null}
         {c.items.length === 1 && c.done.length === 1 && (
@@ -353,6 +377,11 @@ function Settings({ converter: c }: { converter: Converter }) {
             <FileArchive size={18} />
             {c.zipping ? 'Preparing ZIP…' : 'Download ZIP (' + c.done.length + ')'}
           </button>
+        )}
+        {needsMask && !c.busy && (
+          <p className="text-xs text-center muted">
+            First use downloads about 59 MB. Processing stays on this device.
+          </p>
         )}
         {c.zipError && (
           <p className="text-sm error-text" role="alert">
@@ -389,7 +418,11 @@ export default function Workspace({
             </button>
           </div>
         </div>
-        <ul className="rows">
+        <ul
+          className={
+            'rows ' + (c.options.removeBackground && c.items.length === 1 ? 'single-cutout' : '')
+          }
+        >
           {c.items.map((i, index) => (
             <Row key={i.id} item={i} name={c.names[index]} converter={c} />
           ))}

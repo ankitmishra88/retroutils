@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { defaultOptions, outputNames } from './formats'
+import { cutoutOptions, defaultOptions, outputNames } from './formats'
 import type { Format, Options, Output, Preview, Reply, Task } from './types'
 
 export interface Item {
@@ -10,18 +10,24 @@ export interface Item {
   output?: Output
   error?: string
   progress?: number
+  stage?: string
+  mask?: Blob
 }
 
 let nextId = 0
 export function useConverter() {
   const [items, setItems] = useState<Item[]>([])
-  const [options, setOptions] = useState(defaultOptions)
+  const [options, setOptions] = useState(() =>
+    location.hash === '#background-remover' ? cutoutOptions : defaultOptions,
+  )
+  const defaults = options.removeBackground ? cutoutOptions : defaultOptions
   const [zipping, setZipping] = useState(false)
   const [zipError, setZipError] = useState('')
   const worker = useRef<Worker | null>(null)
   const names = outputNames(
     items.map((item) => item.file),
     options.format,
+    options.removeBackground,
   )
   const converting = items.some((i) => i.status === 'converting')
   const busy = converting || zipping
@@ -39,7 +45,7 @@ export function useConverter() {
     const receive = (reply: Reply) => {
       if (finished) return
       if (reply.kind === 'progress') {
-        update({ progress: reply.percent })
+        update({ progress: reply.percent, stage: reply.stage })
         return
       }
       finished = true
@@ -48,7 +54,7 @@ export function useConverter() {
           update({ input: reply.input, status: 'ready' })
           break
         case 'converted':
-          update({ output: reply.output, status: 'done', progress: 100 })
+          update({ mask: reply.mask, output: reply.output, status: 'done', progress: 100 })
           break
         case 'zip': {
           const a = document.createElement('a')
@@ -89,7 +95,13 @@ export function useConverter() {
           ),
         }
       else if (current?.input)
-        task = { kind: 'convert', file: current.file, from: current.input.format, options }
+        task = {
+          kind: 'convert',
+          file: current.file,
+          from: current.input.format,
+          options,
+          mask: current.mask,
+        }
       else if (current) task = { kind: 'inspect', file: current.file }
       else return
       thread.postMessage(task)
@@ -121,8 +133,26 @@ export function useConverter() {
     setOptions((prev) => ({ ...prev, ...next }))
     setItems((list) =>
       list.map((item) =>
-        item.input ? { ...item, output: undefined, error: undefined, status: 'ready' } : item,
+        item.input
+          ? {
+              ...item,
+              mask:
+                next.fastMask !== undefined && next.fastMask !== options.fastMask ? undefined : item.mask,
+              output: undefined,
+              error: undefined,
+              status: 'ready',
+            }
+          : item,
       ),
+    )
+  }
+  function selectTool(removeBackground: boolean) {
+    if (busy || options.removeBackground === removeBackground) return
+    configure(removeBackground ? cutoutOptions : defaultOptions)
+    history.replaceState(
+      null,
+      '',
+      removeBackground ? '#background-remover' : location.pathname + location.search,
     )
   }
   function add(files: File[], format?: Format) {
@@ -136,14 +166,14 @@ export function useConverter() {
     setItems((list) =>
       list.map((i) =>
         i.status === 'ready' || (i.input && i.status === 'error')
-          ? { ...i, status: 'converting', progress: 0, error: undefined }
+          ? { ...i, status: 'converting', stage: undefined, progress: 0, error: undefined }
           : i,
       ),
     )
   }
   function clear() {
     setItems([])
-    setOptions(defaultOptions)
+    setOptions(defaults)
     setZipping(false)
     setZipError('')
   }
@@ -160,6 +190,8 @@ export function useConverter() {
     done,
     ready,
     names,
+    selectTool,
+    reset: () => configure(defaults),
     configure,
     add,
     convert,

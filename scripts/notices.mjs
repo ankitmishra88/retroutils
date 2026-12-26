@@ -41,3 +41,7 @@ https://chromium.googlesource.com/webm/libwebp/
 https://chromium.googlesource.com/webm/libwebp/+/refs/heads/main/COPYING
 `,
 )
+
+for (const file of ['NOTICE.md', 'IS-Net-LICENSE.txt', 'ONNX-Runtime-LICENSE.txt']) {
+  appendFileSync('dist/licenses.txt', '\n\n' + readFileSync('src/assets/' + file, 'utf8'))
+}

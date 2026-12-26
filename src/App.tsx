@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
+  ArrowRightLeft,
+  Scissors,
   ChevronRight,
   CircleHelp,
   Moon,
@@ -76,6 +78,16 @@ function App() {
   const [quick, setQuick] = useState<[Format, Format]>()
   const picker = useRef<HTMLInputElement>(null)
   const empty = !c.items.length
+  const cutout = c.options.removeBackground
+  function tool(next: boolean) {
+    setQuick(undefined)
+    c.selectTool(next)
+  }
+  useEffect(() => {
+    document.title = cutout
+      ? 'Background Remover | Transparent PNG · RetroUtils'
+      : 'Image Converter | HEIC to JPG, PNG, WebP & more · RetroUtils'
+  }, [cutout])
   const openPicker = () => picker.current?.click()
   const close = () => setModal(undefined)
   const themeLabel = dark ? 'Switch to light mode' : 'Switch to dark mode'
@@ -142,6 +154,14 @@ function App() {
             <img src={base + 'icon.svg'} width="36" height="36" alt="" />
             RetroUtils
           </a>
+          <div className="tool-switch" role="group" aria-label="Image tools">
+            <button disabled={c.busy} aria-pressed={!cutout} onClick={() => tool(false)}>
+              <ArrowRightLeft size={16} /> Converter
+            </button>
+            <button disabled={c.busy} aria-pressed={cutout} onClick={() => tool(true)}>
+              <Scissors size={16} /> Background remover
+            </button>
+          </div>
           <nav className="flex items-center">
             <button className="nav-link" onClick={() => setModal('formats')}>
               Supported formats
@@ -172,10 +192,22 @@ function App() {
       </div>
       <main className={empty ? '' : 'loaded'}>
         <div className="intro text-center">
-          <h1>
-            Image <span>Converter</span>
-          </h1>
-          {empty && <p>Convert, resize, and compress images right in your browser.</p>}
+          {cutout ? (
+            <h1 className="cutout-title">
+              Background <span>Remover</span>
+            </h1>
+          ) : (
+            <h1>
+              Image <span>Converter</span>
+            </h1>
+          )}
+          {empty && (
+            <p>
+              {cutout
+                ? 'Cut out people, pets, and products right in your browser.'
+                : 'Convert, resize, and compress images right in your browser.'}
+            </p>
+          )}
         </div>
         <input
           type="file"
@@ -197,7 +229,7 @@ function App() {
             >
               <img
                 className="folder"
-                src={base + 'folder.svg'}
+                src={base + (cutout ? 'cutout.svg' : 'folder.svg')}
                 width="224"
                 height="136"
                 alt=""
@@ -251,7 +283,13 @@ function App() {
           <ShieldCheck size={17} />
           Your images never leave your device.
         </div>
-        {empty && (
+        {empty && cutout && (
+          <p className="cutout-note">
+            Save a transparent PNG or pick a new background color. The first use downloads about 59 MB of
+            tools.
+          </p>
+        )}
+        {empty && !cutout && (
           <section className="quick">
             <div className="flex items-center justify-between mb-4">
               <h2>
@@ -322,13 +360,16 @@ function App() {
             </p>
             <h3>2. Adjust settings</h3>
             <p>
-              Choose a format and adjust quality or size. Keep the lock on to preserve each image’s
-              proportions. EXIF data is removed by default.
+              {cutout
+                ? 'Choose transparent or pick a solid color. Use a clear photo with one main subject. Fast mode uses less memory but may miss fine details.'
+                : 'Choose a format and adjust quality or size. Keep the lock on to preserve each image’s proportions.'}{' '}
+              EXIF data is removed by default.
             </p>
             <h3>3. Convert and download</h3>
             <p>
-              Select Convert, then compare the previews. Save each file separately or download the batch
-              as a ZIP. Animated and multi-page images use the first frame or page.
+              Select {cutout ? 'Remove background' : 'Convert'}, then compare the previews. Save each file
+              separately or download the batch as a ZIP. Animated and multi-page images use the first
+              frame or page.
             </p>
             <button className="text-button" onClick={() => setModal('formats')}>
               See supported formats <ArrowRight size={16} />
@@ -341,9 +382,9 @@ function App() {
           <div className="explain">
             <h3>Processing stays in this tab</h3>
             <p>
-              Your browser downloads the app and codecs from GitHub Pages. Your images, filenames, and
-              converted files stay on your device. There are no analytics or third-party services in the
-              app.
+              Your browser downloads the app, codecs, and optional background removal model from GitHub
+              Pages. Your images, filenames, and converted files stay on your device. There are no
+              analytics or third-party services in the app.
             </p>
             <h3>You control the metadata</h3>
             <p>

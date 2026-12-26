@@ -12,6 +12,9 @@ export interface Options extends Size {
   locked: boolean
   axis: keyof Size
   strip: boolean
+  removeBackground: boolean
+  fill: string | null
+  fastMask: boolean
 }
 export interface Preview extends Size {
   format: Format
@@ -23,11 +26,11 @@ export interface Output extends Preview {
 }
 export type Task =
   | { kind: 'inspect'; file: File }
-  | { kind: 'convert'; file: File; from: Format; options: Options }
+  | { kind: 'convert'; file: File; from: Format; options: Options; mask?: Blob }
   | { kind: 'zip'; files: { name: string; blob: Blob }[] }
 export type Reply =
-  | { kind: 'progress'; percent: number }
+  | { kind: 'progress'; percent: number; stage?: string }
   | { kind: 'inspected'; input: Preview }
-  | { kind: 'converted'; output: Output }
+  | { kind: 'converted'; output: Output; mask?: Blob }
   | { kind: 'zip'; blob: Blob }
   | { kind: 'error'; message: string }

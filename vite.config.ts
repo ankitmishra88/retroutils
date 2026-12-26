@@ -29,6 +29,6 @@ export default defineConfig({
   worker: { format: 'es' },
   optimizeDeps: {
     include: ['utif2', 'gifenc', 'fflate', 'wasm-feature-detect'],
-    exclude: ['@jsquash/webp', 'heifer-js', 'elheif'],
+    exclude: ['onnxruntime-web', '@jsquash/webp', 'heifer-js', 'elheif'],
   },
 })

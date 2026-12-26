@@ -25,7 +25,12 @@ export const defaultOptions: Options = {
   locked: true,
   axis: 'width',
   strip: true,
+  removeBackground: false,
+  fill: null,
+  fastMask: false,
 }
+
+export const cutoutOptions: Options = { ...defaultOptions, removeBackground: true, format: 'png' }
 
 export async function detect(file: Blob): Promise<Format> {
   if (!file.size) throw new Error('This file is empty. Choose a different image.')
@@ -63,7 +68,7 @@ export function targetSize(source: Size, options: Options): Size {
   }
 }
 
-export function outputNames(files: File[], format: Format) {
+export function outputNames(files: File[], format: Format, cutout = false) {
   const used = new Set<string>()
   return files.map((file) => {
     const base =
@@ -74,7 +79,7 @@ export function outputNames(files: File[], format: Format) {
     let stem = base
     for (let i = 2; used.has(stem.toLowerCase()); i++) stem = base + ' (' + i + ')'
     used.add(stem.toLowerCase())
-    return stem + '.' + format
+    return stem + (cutout ? '-cutout.' : '.') + format
   })
 }
 

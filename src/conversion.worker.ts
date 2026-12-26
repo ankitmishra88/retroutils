@@ -5,8 +5,8 @@ import { decodeImage, encodeImage } from './codecs'
 function send(reply: Reply) {
   self.postMessage(reply)
 }
-function progress(percent: number) {
-  send({ kind: 'progress', percent })
+function progress(percent: number, stage?: string) {
+  send({ kind: 'progress', percent, stage })
 }
 
 async function load(file: Blob, format: Format, options?: Options) {
@@ -100,11 +100,27 @@ async function run(task: Task) {
   const { format, quality, strip } = options
   progress(8)
   const { image, source } = await load(file, from, options)
-  progress(30)
   const size = targetSize(source, options)
-  const canvas = paint(image, size, format === 'jpg')
-  progress(45)
+  let mask = task.mask
+  let canvas = paint(
+    image,
+    options.removeBackground && !mask && from !== 'svg' ? source : size,
+    format === 'jpg' && !options.removeBackground,
+  )
   try {
+    if (options.removeBackground) {
+      progress(12, 'Preparing cutout…')
+      const { segment, composite } = await import('./background')
+      mask ??= await segment(canvas, options.fastMask, progress)
+      if (canvas.width !== size.width || canvas.height !== size.height) {
+        const original = canvas
+        canvas = paint(original.transferToImageBitmap(), size)
+        original.width = 0
+      }
+      progress(72, 'Applying background…')
+      await composite(canvas, mask, options.fill)
+    }
+    progress(options.removeBackground ? 77 : 45)
     const encoded = await encodeImage(canvas, format, quality / 100, options.pngCompression)
     if (!encoded.size) throw new Error('The encoder returned an empty image.')
     progress(80)
@@ -119,7 +135,7 @@ async function run(task: Task) {
     const preview = await thumbnail(
       lossless ? canvas.transferToImageBitmap() : await decodeImage(result.blob, format),
     )
-    send({ kind: 'converted', output: { ...size, format, preview, ...result } })
+    send({ kind: 'converted', mask, output: { ...size, format, preview, ...result } })
   } finally {
     canvas.width = 0
   }

@@ -1,0 +1,364 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  ArrowRight,
+  ChevronRight,
+  CircleHelp,
+  Moon,
+  ShieldCheck,
+  Sun,
+  Upload,
+  X,
+  Zap,
+} from 'lucide-react'
+import type { Format } from './types'
+import { useConverter } from './useConverter'
+import { accept, formatList, formats } from './formats'
+import Workspace from './Workspace'
+import { Dialog } from './Dialog'
+
+const popular: [Format, Format][] = [
+  ['heic', 'jpg'],
+  ['png', 'jpg'],
+  ['jpg', 'webp'],
+  ['webp', 'png'],
+]
+const extra: [Format, Format][] = [
+  ['heic', 'png'],
+  ['heic', 'webp'],
+  ['jpg', 'png'],
+  ['png', 'webp'],
+  ['avif', 'jpg'],
+  ['webp', 'jpg'],
+  ['svg', 'png'],
+  ['png', 'ico'],
+]
+const descriptions: Record<Format, string> = {
+  jpg: 'Also JPEG. Compact photos on a white background.',
+  heic: 'Reads HEIC and HEIF photos, including iPhone images. Saves HEIC.',
+  png: 'Lossless images with transparency.',
+  webp: 'Compact web images with transparency.',
+  avif: 'High compression for photos and graphics.',
+  bmp: 'Bitmap images with 32-bit color on export.',
+  gif: 'One frame, up to 256 colors and binary transparency.',
+  tiff: 'Also TIF. Reads the first page and exports a single page.',
+  ico: 'Reads the largest icon. Saves one icon up to 256 × 256 px.',
+  svg: 'Renders static SVGs locally. Exports an embedded PNG, without vector tracing.',
+}
+
+function PageIcon({ format }: { format: Format }) {
+  return (
+    <svg className={'page-icon ' + format} viewBox="0 0 30 36" aria-hidden="true">
+      <path fill="currentColor" d="M3 0h16v3h3v3h3v3h3v24h-3v3H3v-3H0V3h3Z" />
+      <path fill="white" opacity=".45" d="M17 0v11h11z" />
+      <path fill="#181346" opacity=".13" d="M17 11h11v10z" />
+      <path fill="white" d="M5 26v-2h2v-2h2v-2h3v2h2v2h2v-2h2v-2h2v2h2v2h2v4H5zm12-11h4v4h-4z" />
+    </svg>
+  )
+}
+
+function initialTheme() {
+  try {
+    const theme = localStorage.getItem('retro-theme')
+    if (theme) return theme === 'dark'
+  } catch {
+    /* private storage */
+  }
+  return matchMedia('(prefers-color-scheme: dark)').matches
+}
+
+type Modal = 'formats' | 'help' | 'privacy'
+function App() {
+  const c = useConverter()
+  const [dark, setDark] = useState(initialTheme)
+  const [modal, setModal] = useState<Modal>()
+  const [drag, setDrag] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [quick, setQuick] = useState<[Format, Format]>()
+  const picker = useRef<HTMLInputElement>(null)
+  const empty = !c.items.length
+  const openPicker = () => picker.current?.click()
+  const close = () => setModal(undefined)
+  const themeLabel = dark ? 'Switch to light mode' : 'Switch to dark mode'
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark)
+    try {
+      localStorage.setItem('retro-theme', dark ? 'dark' : 'light')
+    } catch {
+      /* session only */
+    }
+  }, [dark])
+  function add(files: FileList) {
+    if (!files.length || c.busy) return
+    c.add(Array.from(files), quick?.[1])
+    setQuick(undefined)
+    if (empty) window.scrollTo({ top: 0 })
+  }
+  useEffect(() => {
+    function over(event: DragEvent) {
+      if (event.dataTransfer?.types.includes('Files')) {
+        event.preventDefault()
+        if (!document.querySelector('dialog[open]') && !c.busy) setDrag(true)
+      }
+    }
+    function leave(event: DragEvent) {
+      if (!event.relatedTarget) setDrag(false)
+    }
+    function drop(event: DragEvent) {
+      event.preventDefault()
+      setDrag(false)
+      if (event.dataTransfer && !document.querySelector('dialog[open]')) add(event.dataTransfer.files)
+    }
+    function paste(event: ClipboardEvent) {
+      if (event.clipboardData?.files.length && !document.querySelector('dialog[open]')) {
+        event.preventDefault()
+        add(event.clipboardData.files)
+      }
+    }
+    window.addEventListener('dragover', over)
+    window.addEventListener('dragleave', leave)
+    window.addEventListener('drop', drop)
+    window.addEventListener('paste', paste)
+    return () => {
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('dragleave', leave)
+      window.removeEventListener('drop', drop)
+      window.removeEventListener('paste', paste)
+    }
+  })
+  function selectQuick(pair: [Format, Format]) {
+    setQuick(pair)
+    window.scrollTo({
+      top: 0,
+      behavior: matchMedia('(prefers-reduced-motion)').matches ? 'instant' : 'smooth',
+    })
+    openPicker()
+  }
+  const base = import.meta.env.BASE_URL
+  return (
+    <>
+      <header>
+        <div className="nav-wrap flex items-center justify-between">
+          <a className="brand" href={base}>
+            <img src={base + 'icon.svg'} width="36" height="36" alt="" />
+            RetroUtils
+          </a>
+          <nav className="flex items-center">
+            <button className="nav-link" onClick={() => setModal('formats')}>
+              Supported formats
+            </button>
+            <button
+              className="nav-link flex gap-2 items-center"
+              onClick={() => setModal('help')}
+              aria-label="How it works"
+            >
+              <CircleHelp size={17} />
+              <span>How it works</span>
+            </button>
+            <div className="nav-line" />
+            <button
+              aria-label={themeLabel}
+              title={themeLabel}
+              className="icon-button theme"
+              onClick={() => setDark(!dark)}
+            >
+              {dark ? <Sun size={19} /> : <Moon size={19} />}
+            </button>
+          </nav>
+        </div>
+      </header>
+      <div aria-hidden className="sky">
+        <div className="dots" />
+        <div className="clouds" />
+      </div>
+      <main className={empty ? '' : 'loaded'}>
+        <div className="intro text-center">
+          <h1>
+            Image <span>Converter</span>
+          </h1>
+          {empty && <p>Convert, resize, and compress images right in your browser.</p>}
+        </div>
+        <input
+          type="file"
+          ref={picker}
+          hidden
+          multiple
+          accept={accept}
+          aria-label="Choose images"
+          onChange={(event) => {
+            if (event.target.files) add(event.target.files)
+            event.target.value = ''
+          }}
+        />
+        {empty ? (
+          <section className={'upload-card ' + (drag ? 'dragging' : '')}>
+            <div
+              className="drop-area flex flex-col items-center justify-center text-center"
+              onClick={openPicker}
+            >
+              <img
+                className="folder"
+                src={base + 'folder.svg'}
+                width="224"
+                height="136"
+                alt=""
+                draggable={false}
+              />
+              <h2>
+                {drag
+                  ? 'Drop to add images'
+                  : quick
+                    ? 'Convert ' + formats[quick[0]] + ' to ' + formats[quick[1]]
+                    : 'Drag & drop images here'}
+              </h2>
+              {quick ? (
+                <button
+                  className="text-button my-2"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    setQuick(undefined)
+                  }}
+                >
+                  Clear preset <X size={14} />
+                </button>
+              ) : (
+                <p>
+                  HEIC, JPG, PNG, WebP, AVIF,{' '}
+                  <button
+                    className="more"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      setModal('formats')
+                    }}
+                  >
+                    and more
+                  </button>
+                </p>
+              )}
+              <button className="primary choose">
+                <Upload size={20} strokeWidth={2.3} />
+                Choose images
+              </button>
+              <div className="paste hidden sm:flex items-center gap-1.5">
+                or paste with <kbd>{/Mac|iPad|iPhone/.test(navigator.platform) ? '⌘' : 'Ctrl'}</kbd> +{' '}
+                <kbd>V</kbd>
+              </div>
+            </div>
+          </section>
+        ) : (
+          <Workspace converter={c} choose={openPicker} />
+        )}
+        <div className="privacy flex items-center justify-center gap-2">
+          <ShieldCheck size={17} />
+          Your images never leave your device.
+        </div>
+        {empty && (
+          <section className="quick">
+            <div className="flex items-center justify-between mb-4">
+              <h2>
+                <Zap size={19} className="accent-text" fill="currentColor" />
+                Quick conversions
+              </h2>
+              <button
+                className="text-button"
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+              >
+                {expanded ? 'Show less' : 'View all'}{' '}
+                <ChevronRight size={16} className={expanded ? '-rotate-90' : ''} />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+              {(expanded ? [...popular, ...extra] : popular).map((pair) => (
+                <button
+                  key={pair.join()}
+                  className="preset flex items-center justify-center"
+                  onClick={() => selectQuick(pair)}
+                  aria-label={formats[pair[0]] + ' to ' + formats[pair[1]]}
+                >
+                  <PageIcon format={pair[0]} />
+                  {formats[pair[0]]}
+                  <ArrowRight size={16} />
+                  {formats[pair[1]]}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+        {!empty && drag && (
+          <div className="overlay">
+            <Upload size={32} />
+            Drop to add images
+          </div>
+        )}
+      </main>
+      <footer className="flex items-center justify-between">
+        <span>© {new Date().getFullYear()} RetroUtils</span>
+        <div className="flex items-center gap-5">
+          <button onClick={() => setModal('privacy')}>Privacy</button>
+          <a href="https://github.com/ankitmishra88/retroutils" rel="noreferrer" target="_blank">
+            GitHub
+          </a>
+        </div>
+      </footer>
+      {modal === 'formats' && (
+        <Dialog title="Supported formats" close={close}>
+          <dl className="format-list">
+            {formatList.map((f) => (
+              <div key={f}>
+                <dt>{formats[f]}</dt>
+                <dd>{descriptions[f]}</dd>
+              </div>
+            ))}
+          </dl>
+        </Dialog>
+      )}
+      {modal === 'help' && (
+        <Dialog title="How it works" close={close}>
+          <div className="explain">
+            <h3>1. Choose images</h3>
+            <p>
+              Drop one or more files, browse your device, or paste an image. Quick conversions preselect
+              the output format.
+            </p>
+            <h3>2. Adjust settings</h3>
+            <p>
+              Choose a format and adjust quality or size. Keep the lock on to preserve each image’s
+              proportions. EXIF data is removed by default.
+            </p>
+            <h3>3. Convert and download</h3>
+            <p>
+              Select Convert, then compare the previews. Save each file separately or download the batch
+              as a ZIP. Animated and multi-page images use the first frame or page.
+            </p>
+            <button className="text-button" onClick={() => setModal('formats')}>
+              See supported formats <ArrowRight size={16} />
+            </button>
+          </div>
+        </Dialog>
+      )}
+      {modal === 'privacy' && (
+        <Dialog title="Privacy" close={close}>
+          <div className="explain">
+            <h3>Processing stays in this tab</h3>
+            <p>
+              Your browser downloads the app and codecs from GitHub Pages. Your images, filenames, and
+              converted files stay on your device. There are no analytics or third-party services in the
+              app.
+            </p>
+            <h3>You control the metadata</h3>
+            <p>
+              By default, converted images omit the original EXIF data. Turning removal off can preserve
+              camera details, dates, and GPS coordinates in supported formats.
+            </p>
+            <h3>Clearing your files</h3>
+            <p>
+              Clear all or close the tab to release the images. Only the theme preference is saved locally
+              by the app. Downloads you saved remain on your device.
+            </p>
+          </div>
+        </Dialog>
+      )}
+    </>
+  )
+}
+export default App

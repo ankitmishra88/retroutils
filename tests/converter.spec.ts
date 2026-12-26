@@ -116,7 +116,7 @@ test('applies EXIF orientation once, resizes proportionally and allows metadata 
   for (const strip of [true, false]) {
     await removeExif.setChecked(strip)
     await convert(page, 'jpg')
-    const jpg = await download(page, page.getByRole('link', { name: 'Download rotated.jpg' }))
+    const jpg = await download(page, page.getByRole('link', { name: 'Download JPG rotated.jpg' }))
     expect(jpg.includes('Test Camera')).toBe(!strip)
     const { width, height, data } = await readPixels(page, 'jpg', jpg)
     expect([width, height]).toEqual([32, 64])
@@ -136,7 +136,7 @@ test('phone layout handles corrupt data, partial success and clear', async ({ pa
   await expect(page.locator('[data-status="error"]')).toHaveCount(1)
   await convert(page, 'webp')
   expect(await overflow()).toBe(false)
-  const result = await download(page, page.getByRole('link', { name: 'Download valid.webp' }))
+  const result = await download(page, page.getByRole('link', { name: 'Download WebP valid.webp' }))
   expect(result.toString('latin1', 0, 12)).toMatch(signatures.webp)
   await page.getByRole('button', { name: 'Clear all' }).click()
   await expect(page.locator('[data-status]')).toHaveCount(0)
@@ -215,4 +215,49 @@ test('real iPhone HEIC converts to full-resolution JPG, PNG and WebP', async ({ 
     expect(bytes.toString('latin1', 0, 16)).toMatch(signatures[format])
     expect(bytes.includes('iPhone')).toBe(false)
   }
+})
+
+test('pasted image respects unlocked dimensions at each lossless PNG setting', async ({ page }) => {
+  const png = await readFile(fixture('from-png.png'))
+  await page.evaluate((bytes) => {
+    const data = new DataTransfer()
+    data.items.add(new File([new Uint8Array(bytes)], 'paste.png', { type: 'image/png' }))
+    const paste = new Event('paste', { cancelable: true })
+    Object.defineProperty(paste, 'clipboardData', { value: data })
+    window.dispatchEvent(paste)
+  }, Array.from(png))
+  await expect(page.locator('[data-status=ready]')).toHaveCount(1)
+  await page.getByLabel('Output format', { exact: true }).selectOption('png')
+  await page.getByLabel('Resize images').check()
+  await page.getByLabel('Lock aspect ratio').click()
+  await page.getByLabel('Width', { exact: true }).fill('120')
+  await page.getByLabel('Height', { exact: true }).fill('40')
+  let reference
+  for (const level of ['fast', 'balanced', 'high']) {
+    await page.getByLabel('Compression', { exact: true }).selectOption(level)
+    await convert(page, 'png')
+    const output = await download(page, page.getByRole('link', { name: 'Download PNG paste.png' }))
+    const image = await readPixels(page, 'png', output)
+    expect([image.width, image.height]).toEqual([120, 40])
+    if (reference) expect(image.data).toEqual(reference)
+    reference = image.data
+  }
+})
+
+test('SVG text renders locally and remote references stay inert', async ({ page }) => {
+  const remoteRequests: string[] = []
+  await page.context().route('https://resources.invalid/**', (route) => {
+    remoteRequests.push(route.request().url())
+    return route.abort()
+  })
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="190" height="64"><image href="https://resources.invalid/remote.png" width="190" height="64"/><text x="20" y="40" font-size="32">Hello</text></svg>'
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'words.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) })
+  await convert(page, 'png')
+  const png = await download(page, page.getByRole('link', { name: 'Download PNG words.png' }))
+  const image = await readPixels(page, 'png', png)
+  expect(Array.from(image.data).filter((v, i) => i % 4 === 3 && v > 0).length).toBeGreaterThan(200)
+  expect(remoteRequests).toEqual([])
 })

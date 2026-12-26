@@ -151,8 +151,9 @@ function Row({ item, name, converter }: { item: Item; name: string; converter: C
               {formats[output.format]} ready
             </span>
           ) : (
-            <a href={url} download={name} aria-label={'Download ' + name} className="small-button">
+            <a href={url} download={name} className="small-button">
               <Download size={16} /> Download {formats[output.format]}
+              <span className="sr-only"> {name}</span>
             </a>
           )}
         </div>
@@ -342,13 +343,9 @@ function Settings({ converter: c }: { converter: Converter }) {
           </button>
         ) : null}
         {c.items.length === 1 && c.done.length === 1 && (
-          <a
-            className="primary"
-            href={resultUrl}
-            download={c.names[0]}
-            aria-label={'Download ' + c.names[0]}
-          >
+          <a className="primary" href={resultUrl} download={c.names[0]}>
             <Download size={18} /> Download {formats[o.format]}
+            <span className="sr-only"> {c.names[0]}</span>
           </a>
         )}
         {c.done.length > 1 && !c.loading && !c.converting && (

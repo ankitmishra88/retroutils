@@ -273,11 +273,11 @@ function App() {
                   key={pair.join()}
                   className="preset flex items-center justify-center"
                   onClick={() => selectQuick(pair)}
-                  aria-label={formats[pair[0]] + ' to ' + formats[pair[1]]}
                 >
                   <PageIcon format={pair[0]} />
                   {formats[pair[0]]}
-                  <ArrowRight size={16} />
+                  <span className="sr-only"> to </span>
+                  <ArrowRight size={16} aria-hidden="true" />
                   {formats[pair[1]]}
                 </button>
               ))}

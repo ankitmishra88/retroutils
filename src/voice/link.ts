@@ -4,8 +4,10 @@ import { directRTC } from '../share/peer'
 import type { Roster } from './stage'
 
 export type Control =
-  | { type: 'join' }
-  | { type: 'roster'; roster: Roster; me: number }
+  | { type: 'join'; chat?: boolean }
+  | { type: 'say'; text: string }
+  | { type: 'chat'; sender: number; text: string }
+  | { type: 'roster'; roster: Roster; me: number; title?: string; privateRoom?: boolean; chat?: boolean }
   | { type: 'active'; ids: number[] }
   | { type: 'take'; seat: number }
   | { type: 'busy' }
@@ -65,7 +67,7 @@ export class VoiceLink {
           if (this.done || this.closing) return
           if (!this.channel) {
             this.channel = await openChannel(secret, this.host, this.nonce, data, 'voice')
-            if (!this.host) this.send({ type: 'join' })
+            if (!this.host) this.send({ type: 'join', chat: true })
             return
           }
           const event: Packet = JSON.parse(decoder.decode(await this.channel.unseal(data)))

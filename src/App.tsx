@@ -22,7 +22,10 @@ import { Dialog } from './Dialog'
 
 const QuickShare = lazy(() => import('./QuickShare'))
 const VoiceRoom = lazy(() => import('./VoiceRoom'))
-const liveRoute = () => (/^#(?:share|room)(?:=|$)/.test(location.hash) ? location.hash : '')
+const liveRoute = () => {
+  if (!location.hash) return '#room'
+  return /^#(?:share|room)(?:=|$)/.test(location.hash) ? location.hash : ''
+}
 
 function SecureConnection({ room }: { room: boolean }) {
   // Changing only the protocol keeps the private invite in the URL fragment.
@@ -116,7 +119,7 @@ function App() {
   const cutout = c.options.removeBackground
   function tool(next: boolean) {
     setRoute('')
-    history.replaceState(null, '', next ? '#background-remover' : location.pathname + location.search)
+    history.replaceState(null, '', next ? '#background-remover' : '#converter')
     setQuick(undefined)
     c.selectTool(next)
   }
@@ -127,7 +130,7 @@ function App() {
   }, [])
   useEffect(() => {
     document.title = room
-      ? 'Voice Room | Anonymous audio chat · RetroUtils'
+      ? 'Voice Rooms | Live audio and chat · RetroUtils'
       : share
         ? 'Quick Share | Private photo and video links · RetroUtils'
         : cutout
@@ -202,6 +205,18 @@ function App() {
             RetroUtils
           </a>
           <div className="tool-switch" role="group" aria-label="Media tools">
+            <button
+              disabled={c.busy}
+              aria-pressed={room}
+              aria-label="Voice Room"
+              onClick={() => {
+                if (!room) openTool('#room')
+              }}
+            >
+              <AudioLines size={16} />
+              <span className="full-label">Voice Room</span>
+              <span className="short-label">Voice</span>
+            </button>
             <button disabled={c.busy} aria-pressed={!route && !cutout} onClick={() => tool(false)}>
               <ArrowRightLeft size={16} /> Converter
             </button>
@@ -225,18 +240,6 @@ function App() {
             >
               <Send size={16} /> <span className="full-label">Quick Share</span>
               <span className="short-label">Share</span>
-            </button>
-            <button
-              disabled={c.busy}
-              aria-pressed={room}
-              aria-label="Voice Room"
-              onClick={() => {
-                if (!room) openTool('#room')
-              }}
-            >
-              <AudioLines size={16} />
-              <span className="full-label">Voice Room</span>
-              <span className="short-label">Voice</span>
             </button>
           </div>
           <nav className="flex items-center">
@@ -471,15 +474,16 @@ function App() {
       {modal === 'help' && room && (
         <Dialog title="How Voice Room works" close={close}>
           <div className="explain">
-            <h3>1. Invite people</h3>
+            <h3>1. Start or join a room</h3>
             <p>
-              Create a room and send the private link or show its QR code. Anyone with the link can join
-              while the room is unlocked. Everyone gets a random nickname.
+              Public rooms appear on the homepage. Enable Private room before creating one to keep it
+              unlisted. Anyone with the invite link or QR code can join an unlocked room.
             </p>
             <h3>2. Sit down to speak</h3>
             <p>
               You join as a listener. Choose one of the eight empty seats and allow microphone access to
-              speak. Mute to keep your seat or stand up to release the microphone.
+              speak. Mute to keep your seat or stand up to release the microphone. Open Chat to send
+              messages from any seat or as a listener.
             </p>
             <h3>3. Keep the room open</h3>
             <p>
@@ -528,9 +532,12 @@ function App() {
             </p>
             <h3>Voice rooms use random nicknames</h3>
             <p>
-              The host receives each voice and mixes the room audio in their browser. RetroUtils doesn’t
-              record or store conversations. Other people can recognize your voice or record what they
-              hear. The host and guests can see each other’s network addresses. Only join rooms you trust.
+              The homepage uses public Nostr relays to find rooms. Relays can see your IP address and
+              public room names, invitation codes, start times and counts. Private rooms never publish a
+              listing. The host mixes audio and forwards chat messages to everyone in the room. Chat stays
+              in memory during the session. RetroUtils doesn’t record conversations. Other people can
+              recognize your voice or record what they hear. The host and guests can see each other’s
+              network addresses. Only join rooms you trust.
             </p>
             <h3>Private links and connections</h3>
             <p>

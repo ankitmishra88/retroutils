@@ -57,9 +57,12 @@ export function validSeat(n: unknown): n is number {
 export class Stage {
   members = new Map<number, Member>()
   locked = false
+  // Do not reuse a departed chat participant’s identity.
+  private assigned = new Set<number>()
   join() {
     let id = crypto.getRandomValues(new Uint8Array(1))[0]
-    while (this.members.has(id)) id++
+    while (this.assigned.has(id)) id++
+    this.assigned.add(id)
     const member: Member = { id, seat: null, muted: true }
     this.members.set(id, member)
     return member

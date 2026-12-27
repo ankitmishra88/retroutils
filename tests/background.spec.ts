@@ -51,7 +51,7 @@ test('cutouts use a local model only on demand and support recoloring without an
     if (url.origin !== new URL(baseURL!).origin || r.method() !== 'GET') unexpected.push(url.origin)
     if (url.pathname.endsWith('.onnx') && !url.search.includes('url')) loads++
   })
-  await page.goto('./')
+  await page.goto('./#converter')
   await page.locator('input[type=file]').setInputFiles(fixture)
   await expect(page.locator('[data-status=ready]')).toHaveCount(1)
   await page.getByRole('button', { name: 'Background remover', exact: true }).click()

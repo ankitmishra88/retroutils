@@ -1,6 +1,10 @@
+import { directory } from './directory'
 import { expect, type Page } from '@playwright/test'
 import { test, signaling, live } from './peers'
 
+test.beforeEach(async ({ page }) => {
+  await directory().watch(page)
+})
 const action = (page: Page, name: string) =>
   page.getByRole('button', { name, exact: true }).press('Enter')
 const seats = (page: Page) => page.locator('.voice-seat')
@@ -63,6 +67,7 @@ function syntheticAudio(frequency: number) {
 
 async function create(host: Page) {
   await host.goto('./#room')
+  await host.getByRole('switch', { name: 'Private room' }).check()
   await action(host, 'Create room')
   await expect(seats(host)).toHaveCount(8)
   await action(host, 'Invite')

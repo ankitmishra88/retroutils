@@ -12,6 +12,8 @@ import {
   Link2,
   LoaderCircle,
   Lock,
+  MessageCircle,
+  Globe2,
   LogOut,
   Mic,
   MicOff,
@@ -29,7 +31,10 @@ import { Dialog } from './Dialog'
 import { validSecret } from './share/channel'
 import { RoomSession, type RoomView } from './voice/session'
 import { nickname, seats } from './voice/stage'
+import Lobby from './Lobby'
+import RoomChat from './RoomChat'
 import './voice.css'
+import './lobby.css'
 
 const tones = ['purple', 'peach', 'mint', 'blue', 'pink', 'lemon']
 function Avatar({ id }: { id: number }) {
@@ -55,7 +60,7 @@ function Avatar({ id }: { id: number }) {
   )
 }
 
-function Invite({ link, close }: { link: string; close: () => void }) {
+function Invite({ link, close, privateRoom }: { link: string; close: () => void; privateRoom: boolean }) {
   const [copied, setCopied] = useState<'done' | 'manual'>()
   const field = useRef<HTMLInputElement>(null)
   async function copy() {
@@ -78,9 +83,13 @@ function Invite({ link, close }: { link: string; close: () => void }) {
           role="img"
           aria-label="Scan to join the voice room"
         />
-        <p>Anyone with this link can listen and take an open seat. Only send it to people you trust.</p>
+        <p>
+          {privateRoom
+            ? 'Anyone with this link can join. Only send it to people you trust.'
+            : 'This room is public. Anyone can join from the homepage or with this link.'}
+        </p>
         <input
-          aria-label="Private room link"
+          aria-label={privateRoom ? 'Private room link' : 'Public room link'}
           readOnly
           ref={field}
           value={link}
@@ -100,6 +109,20 @@ type Modal = 'invite' | 'people' | 'end'
 function LiveRoom({ view, session, leave }: { view: RoomView; session: RoomSession; leave: () => void }) {
   const [modal, setModal] = useState<Modal>()
   const { members, me, locked, requesting } = view
+  const [chatOpen, setChatOpen] = useState(() => matchMedia('(min-width: 1010px)').matches)
+  const [read, setRead] = useState(0)
+  const unread = Math.max(0, (view.messages.at(-1)?.id ?? 0) - read)
+  const hideChat = () => {
+    setRead(view.messages.at(-1)?.id ?? 0)
+    setChatOpen(false)
+  }
+  const showChat = () => {
+    setChatOpen(true)
+    if (!matchMedia('(min-width: 1010px)').matches)
+      requestAnimationFrame(() =>
+        document.getElementById('room-chat')?.scrollIntoView({ block: 'nearest' }),
+      )
+  }
   const self = members.find((m) => m.id === me)!
   const host = members[0].id
   const free = Array.from({ length: seats }, (_, i) => i).find((i) => !members.some((m) => m.seat === i))
@@ -109,225 +132,278 @@ function LiveRoom({ view, session, leave }: { view: RoomView; session: RoomSessi
   const end = session.host ? 'End room' : 'Leave room'
   const who = (id: number) => (id === me ? 'You' : nickname(id))
   return (
-    <main className="voice-live">
-      <section className="voice-stage">
-        <div className="voice-bar">
-          <div className="voice-title">
-            <span className="on-air">
-              <Radio size={15} />
-              Live
-            </span>
-            <h1>Voice Room</h1>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              className="room-action"
-              aria-label="People in room"
-              title="People in room"
-              onClick={() => setModal('people')}
-            >
-              <Users size={17} />
-              {members.length}
-            </button>
-            {session.host && (
-              <>
-                <button
-                  className={'room-action ' + (locked ? 'locked' : '')}
-                  title={locked ? 'Unlock room' : 'Lock room'}
-                  aria-label={locked ? 'Unlock room' : 'Lock room'}
-                  onClick={() => session.lock()}
-                >
-                  {locked ? <Lock size={17} /> : <Unlock size={17} />}
-                </button>
-                <button
-                  className="primary invite-people"
-                  disabled={locked || view.offline}
-                  onClick={() => setModal('invite')}
-                >
-                  <Link2 size={17} />
-                  Invite
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-        {(locked || view.offline) && (
-          <p role="status" className="room-notice">
-            {view.offline
-              ? 'The pairing service disconnected. New people cannot join.'
-              : 'Room locked. New people cannot join.'}
-          </p>
-        )}
-        <div className="voice-section">
-          <div className="voice-label">
-            <h2>
-              <Mic size={17} /> Speakers
-            </h2>
-            <span>
-              {members.length - listeners.length} / {seats}
-            </span>
-          </div>
-          <div className="seat-grid">
-            {Array.from({ length: seats }, (_, i) => {
-              const person = members.find((m) => m.seat === i)
-              if (!person)
-                return (
-                  <button
-                    key={i}
-                    className="voice-seat empty-seat"
-                    aria-label={'Take seat ' + (i + 1)}
-                    disabled={seated || requesting !== null}
-                    onClick={() => void session.take(i)}
-                  >
-                    <span className="seat-circle">
-                      {requesting === i ? (
-                        <LoaderCircle size={23} className="animate-spin" />
-                      ) : (
-                        <Plus size={24} />
-                      )}
-                    </span>
-                    <span>Seat {i + 1}</span>
-                  </button>
-                )
-              const talking = !person.muted && view.speaking.includes(person.id)
-              const status = person.muted ? 'Muted' : talking ? 'Speaking' : 'Mic on'
-              return (
-                <div
-                  key={i}
-                  data-seat={i + 1}
-                  data-status={status}
-                  className={'voice-seat occupied ' + (talking ? 'speaking' : '')}
-                  aria-label={'Seat ' + (i + 1) + ', ' + who(person.id) + ', ' + status}
-                >
-                  <div className="seat-circle">
-                    <Avatar id={person.id} />
-                    <span className={'mic-badge ' + (person.muted ? 'silent' : '')} title={status}>
-                      {person.muted ? (
-                        <MicOff size={13} />
-                      ) : talking ? (
-                        <AudioLines size={15} />
-                      ) : (
-                        <Mic size={13} />
-                      )}
-                    </span>
-                  </div>
-                  <span className="speaker-name">
-                    {person.id === host && <Crown size={14} aria-label="Host" />}
-                    {who(person.id)}
-                  </span>
-                </div>
-              )
-            })}
-          </div>
-        </div>
-        <div className="voice-section listeners">
-          <div className="voice-label">
-            <h2>
-              <Headphones size={17} /> Listening
-            </h2>
-            <span>{listeners.length}</span>
-          </div>
-          <div className="listener-strip">
-            {listeners.slice(0, 6).map((m) => (
-              <div className="listener" key={m.id}>
-                <Avatar id={m.id} />
-                {who(m.id)}
-                {m.id === host && <Crown size={14} aria-label="Host" />}
-              </div>
-            ))}
-            {listeners.length > 6 && (
-              <button className="text-button" onClick={() => setModal('people')}>
-                +{listeners.length - 6} more
+    <main className={'voice-live' + (view.chat && chatOpen ? ' with-chat' : '')}>
+      <div className="room-columns">
+        <section className="voice-stage">
+          <div className="voice-bar">
+            <div className="voice-title">
+              <span className="on-air">
+                <Radio size={15} />
+                Live
+              </span>
+              <h1 dir="auto">{view.title}</h1>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                className="room-action"
+                aria-label="People in room"
+                title="People in room"
+                onClick={() => setModal('people')}
+              >
+                <Users size={17} />
+                {members.length}
               </button>
-            )}
-            {!listeners.length && <span className="muted">No listeners yet</span>}
-          </div>
-        </div>
-        <div className="room-feedback" role="status">
-          {view.paused && (
-            <button className="small-button" onClick={() => session.resume()}>
-              <Volume2 size={16} />
-              Enable audio
-            </button>
-          )}
-          {view.warning ? (
-            <p className="error-text">{view.warning}</p>
-          ) : (
-            <p>
-              {requesting !== null
-                ? 'Waiting for microphone access…'
-                : seated
-                  ? self.muted
-                    ? 'You’re muted.'
-                    : 'Your microphone is on.'
-                  : free === undefined
-                    ? 'All seats are taken. You’re listening.'
-                    : 'You’re listening. Tap an empty seat to speak.'}
-            </p>
-          )}
-        </div>
-        <div className="room-dock">
-          <div className="room-self">
-            <Avatar id={self.id} />
-            <div>
-              <strong>{nickname(self.id)}</strong>
-              <span>{session.host ? 'Host' : 'Guest'} · You</span>
+              {session.host && (
+                <>
+                  <button
+                    className={'room-action ' + (locked ? 'locked' : '')}
+                    title={locked ? 'Unlock room' : 'Lock room'}
+                    aria-label={locked ? 'Unlock room' : 'Lock room'}
+                    onClick={() => session.lock()}
+                  >
+                    {locked ? <Lock size={17} /> : <Unlock size={17} />}
+                  </button>
+                  <button
+                    className="primary invite-people"
+                    disabled={locked || view.offline}
+                    onClick={() => setModal('invite')}
+                  >
+                    <Link2 size={17} />
+                    Invite
+                  </button>
+                </>
+              )}
             </div>
           </div>
-          <div className="room-controls">
-            <button
-              className="room-action"
-              title={view.listening ? 'Silence room audio' : 'Play room audio'}
-              aria-label={view.listening ? 'Silence room audio' : 'Play room audio'}
-              onClick={() => session.listen()}
-            >
-              {view.listening ? <Volume2 size={18} /> : <VolumeX size={18} />}
-            </button>
-            {seated ? (
+          <div className="room-privacy-bar">
+            {view.privateRoom ? (
               <>
-                <button
-                  className={'primary ' + (self.muted ? '' : 'mic-live')}
-                  onClick={() => session.mute()}
-                >
-                  {self.muted ? <Mic size={18} /> : <MicOff size={18} />}
-                  {self.muted ? 'Unmute' : 'Mute'}
-                </button>
-                <button className="room-action" onClick={() => session.stand()}>
-                  Stand up
-                </button>
+                <Lock size={14} />
+                Private · Invite only
               </>
-            ) : requesting !== null ? (
-              <button className="room-action" onClick={() => session.stand()}>
-                <X size={16} />
-                Cancel
-              </button>
             ) : (
+              <>
+                <Globe2 size={14} />
+                Public
+                {session.host &&
+                  !locked &&
+                  !view.offline &&
+                  (view.listing === 'live'
+                    ? ' · Listed on homepage'
+                    : view.listing === 'connecting'
+                      ? ' · Connecting to homepage…'
+                      : ' · Listing unavailable. Use Invite to share.')}
+              </>
+            )}
+            {view.chat && (
               <button
-                className="primary"
-                disabled={free === undefined}
-                onClick={() => free !== undefined && void session.take(free)}
+                className="room-action chat-toggle"
+                aria-controls="room-chat"
+                aria-expanded={chatOpen}
+                onClick={chatOpen ? hideChat : showChat}
               >
-                <Mic size={18} />
-                {free === undefined ? 'Seats full' : 'Take a seat'}
+                <MessageCircle size={16} />
+                Chat
+                {!chatOpen && unread > 0 && (
+                  <span aria-label={unread + (unread === 1 ? ' new message' : ' new messages')}>
+                    {unread > 99 ? '99+' : unread}
+                  </span>
+                )}
               </button>
             )}
-            <button
-              className="room-action exit-room"
-              aria-label={end}
-              title={end}
-              onClick={() => setModal('end')}
-            >
-              <LogOut size={17} />
-              <span>{session.host ? 'End' : 'Leave'}</span>
-            </button>
           </div>
-        </div>
-      </section>
+          {(locked || view.offline) && (
+            <p role="status" className="room-notice">
+              {view.offline
+                ? 'The pairing service disconnected. New people cannot join.'
+                : 'Room locked. New people cannot join.'}
+            </p>
+          )}
+          <div className="voice-section">
+            <div className="voice-label">
+              <h2>
+                <Mic size={17} /> Speakers
+              </h2>
+              <span>
+                {members.length - listeners.length} / {seats}
+              </span>
+            </div>
+            <div className="seat-grid">
+              {Array.from({ length: seats }, (_, i) => {
+                const person = members.find((m) => m.seat === i)
+                if (!person)
+                  return (
+                    <button
+                      key={i}
+                      className="voice-seat empty-seat"
+                      aria-label={'Take seat ' + (i + 1)}
+                      disabled={seated || requesting !== null}
+                      onClick={() => void session.take(i)}
+                    >
+                      <span className="seat-circle">
+                        {requesting === i ? (
+                          <LoaderCircle size={23} className="animate-spin" />
+                        ) : (
+                          <Plus size={24} />
+                        )}
+                      </span>
+                      <span>Seat {i + 1}</span>
+                    </button>
+                  )
+                const talking = !person.muted && view.speaking.includes(person.id)
+                const status = person.muted ? 'Muted' : talking ? 'Speaking' : 'Mic on'
+                return (
+                  <div
+                    key={i}
+                    data-seat={i + 1}
+                    data-status={status}
+                    className={'voice-seat occupied ' + (talking ? 'speaking' : '')}
+                    aria-label={'Seat ' + (i + 1) + ', ' + who(person.id) + ', ' + status}
+                  >
+                    <div className="seat-circle">
+                      <Avatar id={person.id} />
+                      <span className={'mic-badge ' + (person.muted ? 'silent' : '')} title={status}>
+                        {person.muted ? (
+                          <MicOff size={13} />
+                        ) : talking ? (
+                          <AudioLines size={15} />
+                        ) : (
+                          <Mic size={13} />
+                        )}
+                      </span>
+                    </div>
+                    <span className="speaker-name">
+                      {person.id === host && <Crown size={14} aria-label="Host" />}
+                      {who(person.id)}
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+          <div className="voice-section listeners">
+            <div className="voice-label">
+              <h2>
+                <Headphones size={17} /> Listening
+              </h2>
+              <span>{listeners.length}</span>
+            </div>
+            <div className="listener-strip">
+              {listeners.slice(0, 6).map((m) => (
+                <div className="listener" key={m.id}>
+                  <Avatar id={m.id} />
+                  {who(m.id)}
+                  {m.id === host && <Crown size={14} aria-label="Host" />}
+                </div>
+              ))}
+              {listeners.length > 6 && (
+                <button className="text-button" onClick={() => setModal('people')}>
+                  +{listeners.length - 6} more
+                </button>
+              )}
+              {!listeners.length && <span className="muted">No listeners yet</span>}
+            </div>
+          </div>
+          <div className="room-feedback" role="status">
+            {view.paused && (
+              <button className="small-button" onClick={() => session.resume()}>
+                <Volume2 size={16} />
+                Enable audio
+              </button>
+            )}
+            {view.warning ? (
+              <p className="error-text">{view.warning}</p>
+            ) : (
+              <p>
+                {requesting !== null
+                  ? 'Waiting for microphone access…'
+                  : seated
+                    ? self.muted
+                      ? 'You’re muted.'
+                      : 'Your microphone is on.'
+                    : free === undefined
+                      ? 'All seats are taken. You’re listening.'
+                      : 'You’re listening. Tap an empty seat to speak.'}
+              </p>
+            )}
+          </div>
+          <div className="room-dock">
+            <div className="room-self">
+              <Avatar id={self.id} />
+              <div>
+                <strong>{nickname(self.id)}</strong>
+                <span>{session.host ? 'Host' : 'Guest'} · You</span>
+              </div>
+            </div>
+            <div className="room-controls">
+              <button
+                className="room-action"
+                title={view.listening ? 'Silence room audio' : 'Play room audio'}
+                aria-label={view.listening ? 'Silence room audio' : 'Play room audio'}
+                onClick={() => session.listen()}
+              >
+                {view.listening ? <Volume2 size={18} /> : <VolumeX size={18} />}
+              </button>
+              {seated ? (
+                <>
+                  <button
+                    className={'primary ' + (self.muted ? '' : 'mic-live')}
+                    onClick={() => session.mute()}
+                  >
+                    {self.muted ? <Mic size={18} /> : <MicOff size={18} />}
+                    {self.muted ? 'Unmute' : 'Mute'}
+                  </button>
+                  <button className="room-action" onClick={() => session.stand()}>
+                    Stand up
+                  </button>
+                </>
+              ) : requesting !== null ? (
+                <button className="room-action" onClick={() => session.stand()}>
+                  <X size={16} />
+                  Cancel
+                </button>
+              ) : (
+                <button
+                  className="primary"
+                  disabled={free === undefined}
+                  onClick={() => free !== undefined && void session.take(free)}
+                >
+                  <Mic size={18} />
+                  {free === undefined ? 'Seats full' : 'Take a seat'}
+                </button>
+              )}
+              <button
+                className="room-action exit-room"
+                aria-label={end}
+                title={end}
+                onClick={() => setModal('end')}
+              >
+                <LogOut size={17} />
+                <span>{session.host ? 'End' : 'Leave'}</span>
+              </button>
+            </div>
+          </div>
+        </section>
+        {view.chat && (
+          <div id="room-chat" hidden={!chatOpen}>
+            <RoomChat
+              open={chatOpen}
+              messages={view.messages}
+              me={self.id}
+              host={host}
+              close={hideChat}
+              send={(text) => session.sendMessage(text)}
+            />
+          </div>
+        )}
+      </div>
       <p className="voice-foot">
         <ShieldCheck size={16} />
         {session.host ? 'Keep this tab open to host the room.' : 'Voice chat ends when the host leaves.'}
       </p>
-      {modal === 'invite' && view.link && <Invite link={view.link} close={close} />}
+      {modal === 'invite' && view.link && (
+        <Invite link={view.link} close={close} privateRoom={view.privateRoom} />
+      )}
       {modal === 'people' && (
         <Dialog title={'People in room (' + members.length + ')'} close={close}>
           <div className="voice-people">
@@ -409,16 +485,21 @@ export default function VoiceRoom({ invite, reset }: { invite?: string; reset: (
       active.current?.stop()
     }
   }, [])
-  function start() {
+  function start(target = invite, options?: { title: string; privateRoom: boolean }) {
     if (active.current || problem) return
     if (recipient) history.replaceState(null, '', '#room')
     setError('')
     setBusy(true)
     try {
-      const room = new RoomSession(invite, setView, (message) => {
-        clear()
-        setError(message)
-      })
+      const room = new RoomSession(
+        target,
+        setView,
+        (message) => {
+          clear()
+          setError(message)
+        },
+        options,
+      )
       active.current = room
       void room.start()
     } catch {
@@ -432,6 +513,15 @@ export default function VoiceRoom({ invite, reset }: { invite?: string; reset: (
   }
   if (active.current && view?.me !== undefined)
     return <LiveRoom view={view} session={active.current} leave={leave} />
+  if (!recipient && !problem)
+    return (
+      <Lobby
+        busy={busy}
+        error={error}
+        create={(title, privateRoom) => start(undefined, { title, privateRoom })}
+        join={(key) => start(key)}
+      />
+    )
   return (
     <main className="voice-entry">
       <div className="intro text-center">
@@ -440,8 +530,8 @@ export default function VoiceRoom({ invite, reset }: { invite?: string; reset: (
         </h1>
         <p>
           {recipient
-            ? 'You’ve been invited to a private voice room.'
-            : 'One link, eight speaking seats, no sign-up.'}
+            ? 'You’ve been invited to a voice room.'
+            : 'Listen, talk and chat with a random nickname.'}
         </p>
       </div>
       <section className="panel room-landing">
@@ -453,18 +543,10 @@ export default function VoiceRoom({ invite, reset }: { invite?: string; reset: (
           alt=""
         />
         <h2>
-          {busy
-            ? recipient
-              ? 'Joining the room…'
-              : 'Creating your room…'
-            : recipient
-              ? 'Join as a listener'
-              : 'Bring your people together'}
+          {busy ? 'Joining the room…' : recipient ? 'Join as a listener' : 'Voice Room unavailable'}
         </h2>
         <p className="room-copy">
-          {recipient
-            ? 'You’ll get a random nickname. Your microphone stays off until you take a seat.'
-            : 'Share a private link. Everyone joins as a listener and can take an open seat to speak.'}
+          Your microphone stays off until you take a seat. Everyone in the room can read your messages.
         </p>
         {(error || problem) && (
           <div className="room-error" role="alert">
@@ -473,15 +555,9 @@ export default function VoiceRoom({ invite, reset }: { invite?: string; reset: (
           </div>
         )}
         {!problem && (
-          <button className="primary choose" onClick={start} disabled={busy}>
-            {busy ? (
-              <LoaderCircle className="animate-spin" size={19} />
-            ) : recipient ? (
-              <Ear size={20} />
-            ) : (
-              <AudioLines size={20} />
-            )}
-            {recipient ? 'Join room' : 'Create room'}
+          <button className="primary choose" onClick={() => start()} disabled={busy}>
+            {busy ? <LoaderCircle className="animate-spin" size={19} /> : <Ear size={20} />}
+            Join room
           </button>
         )}
         {(recipient || busy) && (

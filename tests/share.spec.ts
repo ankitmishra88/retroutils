@@ -10,7 +10,7 @@ test('private invitations are opt-in, validate inputs and fit a small phone', as
   const sockets: string[] = []
   page.on('websocket', (ws) => sockets.push(ws.url()))
   await page.setViewportSize({ width: 320, height: 750 })
-  await page.goto('./')
+  await page.goto('./#converter')
   await click(page, 'Quick Share')
   await choose(page).setInputFiles(['tests/fixtures/from-png.png', 'tests/fixtures/from-svg.svg'])
   await expect(page.getByRole('alert')).toContainText('Skipped')

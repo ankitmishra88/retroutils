@@ -61,7 +61,7 @@ async function readPixels(page: Page, format: Format, bytes: Uint8Array) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('./')
+  await page.goto('./#converter')
 })
 
 test('all format pairs yield decodable images, correct colors and ZIP entries', async ({

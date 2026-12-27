@@ -3,10 +3,17 @@ import { makeSecret, roomId } from '../share/channel'
 import { peerOptions } from '../share/peer'
 import { AudioRoom } from './audio'
 import { VoiceLink, type Control } from './link'
-import { readRoster, Stage, validSeat, type Member, type Roster } from './stage'
+import { ChatLimit, chatText, type ChatMessage } from './chat'
+import { PublicRoom, roomTitle, type Status } from './directory'
+import { nickname, readRoster, Stage, validSeat, type Member, type Roster } from './stage'
 
 export interface RoomView extends Roster {
   me?: number
+  title: string
+  privateRoom: boolean
+  listing: Status
+  chat: boolean
+  messages: ChatMessage[]
   link?: string
   speaking: number[]
   listening: boolean
@@ -27,6 +34,11 @@ const rejected = {
 
 export class RoomSession {
   private stage = new Stage()
+  private readonly started = Date.now()
+  private publicRoom?: PublicRoom
+  private messageId = 0
+  private outgoing = new ChatLimit()
+  private writers = new Map<VoiceLink, ChatLimit>()
   private me?: Member
   private audio: AudioRoom
   private peer?: Peer
@@ -41,6 +53,11 @@ export class RoomSession {
   private meter?: number
   private micTimer?: number
   private view: RoomView = {
+    title: 'Voice Room',
+    privateRoom: true,
+    listing: 'connecting',
+    chat: false,
+    messages: [],
     members: [],
     locked: false,
     speaking: [],
@@ -57,10 +74,17 @@ export class RoomSession {
     invite: string | undefined,
     private update: (view: RoomView) => void,
     private finish: (message: string) => void,
+    options?: { title: string; privateRoom: boolean },
   ) {
     this.host = invite === undefined
-    this.secret = invite ?? makeSecret()
-    if (this.host) this.me = this.stage.join()
+    if (this.host) {
+      this.me = this.stage.join()
+      this.view.title = roomTitle(options?.title) || nickname(this.me.id) + '’s room'
+      this.view.privateRoom = options?.privateRoom ?? false
+      this.view.chat = true
+      if (!this.view.privateRoom) this.publicRoom = new PublicRoom((listing) => this.patch({ listing }))
+    }
+    this.secret = invite ?? this.publicRoom?.invite ?? makeSecret()
     this.audio = new AudioRoom(this.me?.id)
     const context = this.audio.context
     context.onstatechange = () => this.patch({ paused: context.state !== 'running' })
@@ -98,11 +122,11 @@ export class RoomSession {
               ? 'Room unavailable. Check the invite or ask the host to start a new room.'
               : pairingError,
           )
-        else if (this.host && peer.disconnected) this.patch({ offline: true })
+        else if (this.host && peer.disconnected) this.offline()
       })
       peer.on('disconnected', () => {
         if (!this.ready) this.fail(pairingError)
-        else if (this.host) this.patch({ offline: true })
+        else if (this.host) this.offline()
       })
       peer.on('connection', (conn) => {
         if (!this.host || this.ended || !this.ready || !conn.reliable || conn.serialization !== 'raw')
@@ -120,6 +144,7 @@ export class RoomSession {
             offline: false,
             ...this.stage.snapshot(),
           })
+          this.list()
           this.meter = window.setInterval(() => this.levels(), 100)
         } else {
           this.deadline = window.setTimeout(() => this.fail(routeError), 32_000)
@@ -140,6 +165,7 @@ export class RoomSession {
           if (event.type !== 'join') return link.close()
           if (this.stage.locked) return link.reject('locked')
           member = this.stage.join()
+          if (event.chat === true) this.writers.set(link, new ChatLimit())
           void link.offer(this.audio.output(member.id)).catch(link.close)
         } else if (this.guests.has(link)) this.fromGuest(event, link, member)
       },
@@ -162,6 +188,7 @@ export class RoomSession {
       },
       left: () => {
         this.connections.delete(link)
+        this.writers.delete(link)
         if (this.ended) return
         if (!this.host) return this.fail(this.ready ? roomClosed : routeError)
         if (member && this.stage.members.get(member.id) === member) {
@@ -175,12 +202,37 @@ export class RoomSession {
     return link
   }
 
+  private offline() {
+    this.publicRoom?.hide()
+    this.patch({ offline: true })
+  }
+
+  private list() {
+    if (!this.publicRoom || this.ended || this.view.offline) return
+    if (this.view.locked) return this.publicRoom.hide()
+    this.publicRoom.update({
+      title: this.view.title,
+      started: this.started,
+      people: this.view.members.length,
+      speaking: this.view.members.filter((m) => m.seat !== null).length,
+    })
+  }
+
   private publish() {
     const visible = new Set([this.me!.id, ...Array.from(this.guests.values(), (guest) => guest.id)])
     const roster = this.stage.snapshot()
     roster.members = roster.members.filter((m) => visible.has(m.id))
     this.patch(roster)
-    for (const [link, member] of this.guests) link.send({ type: 'roster', roster, me: member.id })
+    this.list()
+    for (const [link, member] of this.guests)
+      link.send({
+        type: 'roster',
+        roster,
+        me: member.id,
+        title: this.view.title,
+        privateRoom: this.view.privateRoom,
+        chat: true,
+      })
   }
 
   private levels() {
@@ -190,8 +242,31 @@ export class RoomSession {
     for (const link of this.guests.keys()) link.send({ type: 'active', ids })
   }
 
+  sendMessage(input: string) {
+    const text = chatText(input)
+    if (!text || !this.ready || this.ended || !this.me || !this.view.chat || !this.outgoing.allow())
+      return false
+    if (this.host) this.deliver(this.me.id, text)
+    else this.hostLink?.send({ type: 'say', text })
+    return true
+  }
+
+  private deliver(sender: number, text: string) {
+    const message = { id: ++this.messageId, sender, text, received: Date.now() }
+    this.patch({ messages: [...this.view.messages.slice(-149), message] })
+    if (this.host)
+      for (const link of this.guests.keys()) {
+        if (this.writers.has(link)) link.send({ type: 'chat', sender, text })
+      }
+  }
+
   private fromGuest(event: Control, link: VoiceLink, member: Member) {
     switch (event.type) {
+      case 'say': {
+        const text = chatText(event.text)
+        if (text && this.writers.get(link)?.allow()) this.deliver(member.id, text)
+        return
+      }
       case 'take':
         if (!this.stage.take(member, event.seat)) return link.send({ type: 'busy' })
         break
@@ -211,6 +286,11 @@ export class RoomSession {
 
   private fromHost(event: Control) {
     switch (event.type) {
+      case 'chat': {
+        const text = chatText(event.text)
+        if (text && this.view.members.some((m) => m.id === event.sender)) this.deliver(event.sender, text)
+        return
+      }
       case 'closed':
         return this.fail(rejected[event.reason] || roomClosed)
       case 'roster': {
@@ -223,7 +303,13 @@ export class RoomSession {
         }
         const wasSeated = this.me?.seat != null
         this.me = me
-        this.patch({ ...roster, me: me.id })
+        this.patch({
+          ...roster,
+          me: me.id,
+          title: roomTitle(event.title) || 'Voice Room',
+          privateRoom: event.privateRoom !== false,
+          chat: event.chat === true,
+        })
         if (me.seat !== null && !wasSeated) {
           if (this.view.requesting !== me.seat || !this.track) return this.stand()
           clearTimeout(this.micTimer)
@@ -352,6 +438,7 @@ export class RoomSession {
   stop() {
     if (this.ended) return
     this.ended = true
+    this.publicRoom?.hide()
     clearInterval(this.meter)
     clearTimeout(this.deadline)
     this.release()

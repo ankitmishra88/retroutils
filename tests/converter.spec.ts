@@ -218,6 +218,7 @@ test('real iPhone HEIC converts to full-resolution JPG, PNG and WebP', async ({ 
 })
 
 test('pasted image respects unlocked dimensions at each lossless PNG setting', async ({ page }) => {
+  await expect(page.getByRole('button', { name: 'Choose images' })).toBeVisible()
   const png = await readFile(fixture('from-png.png'))
   await page.evaluate((bytes) => {
     const data = new DataTransfer()

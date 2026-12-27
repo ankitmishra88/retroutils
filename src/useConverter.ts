@@ -149,11 +149,6 @@ export function useConverter() {
   function selectTool(removeBackground: boolean) {
     if (busy || options.removeBackground === removeBackground) return
     configure(removeBackground ? cutoutOptions : defaultOptions)
-    history.replaceState(
-      null,
-      '',
-      removeBackground ? '#background-remover' : location.pathname + location.search,
-    )
   }
   function add(files: File[], format?: Format) {
     if (busy || !files.length) return

@@ -1154,3 +1154,57 @@ dialog.wide {
     display: none;
   }
 }
+
+.tool-switch {
+  white-space: nowrap;
+}
+.tool-switch .short-label {
+  display: none;
+}
+@media (max-width: 1120px) {
+  .nav-link:first-child {
+    display: none;
+  }
+}
+@media (max-width: 930px) {
+  .nav-link span,
+  .nav-line {
+    display: none;
+  }
+  nav {
+    gap: 18px;
+  }
+  .nav-wrap {
+    padding-inline: 20px;
+  }
+  .tool-switch button {
+    padding: 7px 9px;
+  }
+}
+@media (max-width: 785px) {
+  .tool-switch .full-label {
+    display: none;
+  }
+  .tool-switch .short-label {
+    display: inline;
+  }
+}
+@media (max-width: 738px) {
+  .tool-switch svg {
+    display: none;
+  }
+}
+@media (max-width: 690px) {
+  .nav-wrap {
+    padding-inline: 14px;
+  }
+  .tool-switch button {
+    padding: 8px 4px;
+    font-size: clamp(11px, 3.2vw, 13px);
+  }
+}
+@media (min-width: 436px) and (max-width: 690px) {
+  .tool-switch svg {
+    display: block;
+  }
+}

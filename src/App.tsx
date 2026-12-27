@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
   ArrowRightLeft,
   Scissors,
+  Send,
   ChevronRight,
   CircleHelp,
   Moon,
@@ -17,6 +18,9 @@ import { useConverter } from './useConverter'
 import { accept, formatList, formats } from './formats'
 import Workspace from './Workspace'
 import { Dialog } from './Dialog'
+
+const QuickShare = lazy(() => import('./QuickShare'))
+const shareRoute = () => (/^#share(?:=|$)/.test(location.hash) ? location.hash : '')
 
 const popular: [Format, Format][] = [
   ['heic', 'jpg'],
@@ -73,6 +77,7 @@ function App() {
   const c = useConverter()
   const [dark, setDark] = useState(initialTheme)
   const [modal, setModal] = useState<Modal>()
+  const [share, setShare] = useState(shareRoute)
   const [drag, setDrag] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [quick, setQuick] = useState<[Format, Format]>()
@@ -80,14 +85,23 @@ function App() {
   const empty = !c.items.length
   const cutout = c.options.removeBackground
   function tool(next: boolean) {
+    setShare('')
+    history.replaceState(null, '', next ? '#background-remover' : location.pathname + location.search)
     setQuick(undefined)
     c.selectTool(next)
   }
   useEffect(() => {
-    document.title = cutout
-      ? 'Background Remover | Transparent PNG · RetroUtils'
-      : 'Image Converter | HEIC to JPG, PNG, WebP & more · RetroUtils'
-  }, [cutout])
+    const route = () => setShare(shareRoute())
+    window.addEventListener('hashchange', route)
+    return () => window.removeEventListener('hashchange', route)
+  }, [])
+  useEffect(() => {
+    document.title = share
+      ? 'Quick Share | Private photo and video links · RetroUtils'
+      : cutout
+        ? 'Background Remover | Transparent PNG · RetroUtils'
+        : 'Image Converter | HEIC to JPG, PNG, WebP & more · RetroUtils'
+  }, [cutout, share])
   const openPicker = () => picker.current?.click()
   const close = () => setModal(undefined)
   const themeLabel = dark ? 'Switch to light mode' : 'Switch to dark mode'
@@ -105,7 +119,8 @@ function App() {
     setQuick(undefined)
     if (empty) window.scrollTo({ top: 0 })
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (share) return
     function over(event: DragEvent) {
       if (event.dataTransfer?.types.includes('Files')) {
         event.preventDefault()
@@ -154,17 +169,36 @@ function App() {
             <img src={base + 'icon.svg'} width="36" height="36" alt="" />
             RetroUtils
           </a>
-          <div className="tool-switch" role="group" aria-label="Image tools">
-            <button disabled={c.busy} aria-pressed={!cutout} onClick={() => tool(false)}>
+          <div className="tool-switch" role="group" aria-label="Media tools">
+            <button disabled={c.busy} aria-pressed={!share && !cutout} onClick={() => tool(false)}>
               <ArrowRightLeft size={16} /> Converter
             </button>
-            <button disabled={c.busy} aria-pressed={cutout} onClick={() => tool(true)}>
-              <Scissors size={16} /> Background remover
+            <button
+              disabled={c.busy}
+              aria-pressed={!share && cutout}
+              onClick={() => tool(true)}
+              aria-label="Background remover"
+            >
+              <Scissors size={16} />
+              <span className="full-label">Background remover</span>
+              <span className="short-label">BG remover</span>
+            </button>
+            <button
+              disabled={c.busy}
+              aria-pressed={!!share}
+              onClick={() => {
+                if (share) return
+                history.replaceState(null, '', '#share')
+                setDrag(false)
+                setShare('#share')
+              }}
+            >
+              <Send size={16} /> Quick Share
             </button>
           </div>
           <nav className="flex items-center">
-            <button className="nav-link" onClick={() => setModal('formats')}>
-              Supported formats
+            <button className="nav-link" onClick={() => setModal(share ? 'privacy' : 'formats')}>
+              {share ? 'Privacy' : 'Supported formats'}
             </button>
             <button
               className="nav-link flex gap-2 items-center"
@@ -190,145 +224,158 @@ function App() {
         <div className="dots" />
         <div className="clouds" />
       </div>
-      <main className={empty ? '' : 'loaded'}>
-        <div className="intro text-center">
-          {cutout ? (
-            <h1 className="cutout-title">
-              Background <span>Remover</span>
-            </h1>
-          ) : (
-            <h1>
-              Image <span>Converter</span>
-            </h1>
-          )}
-          {empty && (
-            <p>
-              {cutout
-                ? 'Cut out people, pets, and products right in your browser.'
-                : 'Convert, resize, and compress images right in your browser.'}
-            </p>
-          )}
-        </div>
-        <input
-          type="file"
-          ref={picker}
-          hidden
-          multiple
-          accept={accept}
-          aria-label="Choose images"
-          onChange={(event) => {
-            if (event.target.files) add(event.target.files)
-            event.target.value = ''
-          }}
-        />
-        {empty ? (
-          <section className={'upload-card ' + (drag ? 'dragging' : '')}>
-            <div
-              className="drop-area flex flex-col items-center justify-center text-center"
-              onClick={openPicker}
-            >
-              <img
-                className="folder"
-                src={base + (cutout ? 'cutout.svg' : 'folder.svg')}
-                width="224"
-                height="136"
-                alt=""
-                draggable={false}
-              />
-              <h2>
-                {drag
-                  ? 'Drop to add images'
-                  : quick
-                    ? 'Convert ' + formats[quick[0]] + ' to ' + formats[quick[1]]
-                    : 'Drag & drop images here'}
-              </h2>
-              {quick ? (
-                <button
-                  className="text-button my-2"
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    setQuick(undefined)
-                  }}
-                >
-                  Clear preset <X size={14} />
-                </button>
-              ) : (
-                <p>
-                  HEIC, JPG, PNG, WebP, AVIF,{' '}
+      {share ? (
+        <Suspense fallback={<main role="status">Opening Quick Share…</main>}>
+          <QuickShare
+            key={share}
+            invite={share === '#share' ? undefined : share.slice(7)}
+            newShare={() => {
+              history.replaceState(null, '', '#share')
+              setShare('#share')
+            }}
+          />
+        </Suspense>
+      ) : (
+        <main className={empty ? '' : 'loaded'}>
+          <div className="intro text-center">
+            {cutout ? (
+              <h1 className="cutout-title">
+                Background <span>Remover</span>
+              </h1>
+            ) : (
+              <h1>
+                Image <span>Converter</span>
+              </h1>
+            )}
+            {empty && (
+              <p>
+                {cutout
+                  ? 'Cut out people, pets, and products right in your browser.'
+                  : 'Convert, resize, and compress images right in your browser.'}
+              </p>
+            )}
+          </div>
+          <input
+            type="file"
+            ref={picker}
+            hidden
+            multiple
+            accept={accept}
+            aria-label="Choose images"
+            onChange={(event) => {
+              if (event.target.files) add(event.target.files)
+              event.target.value = ''
+            }}
+          />
+          {empty ? (
+            <section className={'upload-card ' + (drag ? 'dragging' : '')}>
+              <div
+                className="drop-area flex flex-col items-center justify-center text-center"
+                onClick={openPicker}
+              >
+                <img
+                  className="folder"
+                  src={base + (cutout ? 'cutout.svg' : 'folder.svg')}
+                  width="224"
+                  height="136"
+                  alt=""
+                  draggable={false}
+                />
+                <h2>
+                  {drag
+                    ? 'Drop to add images'
+                    : quick
+                      ? 'Convert ' + formats[quick[0]] + ' to ' + formats[quick[1]]
+                      : 'Drag & drop images here'}
+                </h2>
+                {quick ? (
                   <button
-                    className="more"
+                    className="text-button my-2"
                     onClick={(event) => {
                       event.stopPropagation()
-                      setModal('formats')
+                      setQuick(undefined)
                     }}
                   >
-                    and more
+                    Clear preset <X size={14} />
                   </button>
-                </p>
-              )}
-              <button className="primary choose">
-                <Upload size={20} strokeWidth={2.3} />
-                Choose images
-              </button>
-              <div className="paste hidden sm:flex items-center gap-1.5">
-                or paste with <kbd>{/Mac|iPad|iPhone/.test(navigator.platform) ? '⌘' : 'Ctrl'}</kbd> +{' '}
-                <kbd>V</kbd>
-              </div>
-            </div>
-          </section>
-        ) : (
-          <Workspace converter={c} choose={openPicker} />
-        )}
-        <div className="privacy flex items-center justify-center gap-2">
-          <ShieldCheck size={17} />
-          Your images never leave your device.
-        </div>
-        {empty && cutout && (
-          <p className="cutout-note">
-            Save a transparent PNG or pick a new background color. The first use downloads about 59 MB of
-            tools.
-          </p>
-        )}
-        {empty && !cutout && (
-          <section className="quick">
-            <div className="flex items-center justify-between mb-4">
-              <h2>
-                <Zap size={19} className="accent-text" fill="currentColor" />
-                Quick conversions
-              </h2>
-              <button
-                className="text-button"
-                aria-expanded={expanded}
-                onClick={() => setExpanded(!expanded)}
-              >
-                {expanded ? 'Show less' : 'View all'}{' '}
-                <ChevronRight size={16} className={expanded ? '-rotate-90' : ''} />
-              </button>
-            </div>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
-              {(expanded ? [...popular, ...extra] : popular).map((pair) => (
-                <button
-                  key={pair.join()}
-                  className="preset flex items-center justify-center"
-                  onClick={() => selectQuick(pair)}
-                >
-                  <PageIcon format={pair[0]} />
-                  {formats[pair[0]]}
-                  <span className="sr-only"> to </span>
-                  <ArrowRight size={16} aria-hidden="true" />
-                  {formats[pair[1]]}
+                ) : (
+                  <p>
+                    HEIC, JPG, PNG, WebP, AVIF,{' '}
+                    <button
+                      className="more"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        setModal('formats')
+                      }}
+                    >
+                      and more
+                    </button>
+                  </p>
+                )}
+                <button className="primary choose">
+                  <Upload size={20} strokeWidth={2.3} />
+                  Choose images
                 </button>
-              ))}
-            </div>
-          </section>
-        )}
-        {!empty && drag && (
-          <div className="overlay">
-            <Upload size={32} />
-            Drop to add images
+                <div className="paste hidden sm:flex items-center gap-1.5">
+                  or paste with <kbd>{/Mac|iPad|iPhone/.test(navigator.platform) ? '⌘' : 'Ctrl'}</kbd> +{' '}
+                  <kbd>V</kbd>
+                </div>
+              </div>
+            </section>
+          ) : (
+            <Workspace converter={c} choose={openPicker} />
+          )}
+          <div className="privacy flex items-center justify-center gap-2">
+            <ShieldCheck size={17} />
+            Your images never leave your device.
           </div>
-        )}
-      </main>
+          {empty && cutout && (
+            <p className="cutout-note">
+              Save a transparent PNG or pick a new background color. The first use downloads about 59 MB
+              of tools.
+            </p>
+          )}
+          {empty && !cutout && (
+            <section className="quick">
+              <div className="flex items-center justify-between mb-4">
+                <h2>
+                  <Zap size={19} className="accent-text" fill="currentColor" />
+                  Quick conversions
+                </h2>
+                <button
+                  className="text-button"
+                  aria-expanded={expanded}
+                  onClick={() => setExpanded(!expanded)}
+                >
+                  {expanded ? 'Show less' : 'View all'}{' '}
+                  <ChevronRight size={16} className={expanded ? '-rotate-90' : ''} />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+                {(expanded ? [...popular, ...extra] : popular).map((pair) => (
+                  <button
+                    key={pair.join()}
+                    className="preset flex items-center justify-center"
+                    onClick={() => selectQuick(pair)}
+                  >
+                    <PageIcon format={pair[0]} />
+                    {formats[pair[0]]}
+                    <span className="sr-only"> to </span>
+                    <ArrowRight size={16} aria-hidden="true" />
+                    {formats[pair[1]]}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+          {!empty && drag && (
+            <div className="overlay">
+              <Upload size={32} />
+              Drop to add images
+            </div>
+          )}
+        </main>
+      )}
       <footer className="flex items-center justify-between">
         <span>© {new Date().getFullYear()} RetroUtils</span>
         <div className="flex items-center gap-5">
@@ -350,7 +397,28 @@ function App() {
           </dl>
         </Dialog>
       )}
-      {modal === 'help' && (
+      {modal === 'help' && share && (
+        <Dialog title="How Quick Share works" close={close}>
+          <div className="explain">
+            <h3>1. Create a private link</h3>
+            <p>
+              Choose photos or videos. Send the link privately to one person or let them scan the QR code.
+              You have ten minutes to approve.
+            </p>
+            <h3>2. Check the code</h3>
+            <p>
+              Your peer opens the link and selects Request files. Compare the six digits by phone or in a
+              trusted chat. Approve only if the codes match.
+            </p>
+            <h3>3. Stay online</h3>
+            <p>
+              Your peer accepts the file size, then saves the files. Keep both tabs open and devices
+              awake. If a network blocks direct connections, try a different network and a new link.
+            </p>
+          </div>
+        </Dialog>
+      )}
+      {modal === 'help' && !share && (
         <Dialog title="How it works" close={close}>
           <div className="explain">
             <h3>1. Choose images</h3>
@@ -383,8 +451,20 @@ function App() {
             <h3>Processing stays in this tab</h3>
             <p>
               Your browser downloads the app, codecs, and optional background removal model from GitHub
-              Pages. Your images, filenames, and converted files stay on your device. There are no
-              analytics or third-party services in the app.
+              Pages. The converter and background remover keep files on your device. The app has no
+              analytics.
+            </p>
+            <h3>Quick Share is optional</h3>
+            <p>
+              Creating a link or requesting files uses PeerJS Cloud and Google STUN to connect browsers.
+              They can see network details such as your IP address. Your peer may see it too. Files travel
+              directly between browsers over an encrypted connection. No cloud copies are created by
+              RetroUtils.
+            </p>
+            <p>
+              Share links privately and check the code with your peer. Quick Share sends original files,
+              including any location data. A recipient can keep or forward a copy. Your chat app,
+              clipboard or browser history may retain the link.
             </p>
             <h3>You control the metadata</h3>
             <p>

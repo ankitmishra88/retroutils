@@ -1,0 +1,194 @@
+.share-guide {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 28px;
+  margin: 40px 8px 0;
+}
+.share-guide > div {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  column-gap: 12px;
+  align-content: start;
+}
+.share-guide svg {
+  color: var(--accent);
+  width: 21px;
+  height: 21px;
+}
+.share-guide strong {
+  font-size: 15px;
+  letter-spacing: -0.025em;
+}
+.share-guide p,
+.share-panel p {
+  font-size: 14px;
+  color: var(--second);
+  line-height: 1.65;
+}
+.share-guide p {
+  grid-column: 2;
+  margin-top: 5px;
+  text-wrap: pretty;
+}
+.share-panel {
+  max-width: 680px;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: 32px;
+  text-align: center;
+  animation: arrive 0.22s ease-out;
+}
+.share-panel h2 {
+  font-size: 24px;
+}
+.share-panel p {
+  max-width: 48ch;
+  text-wrap: pretty;
+}
+.share-panel progress {
+  flex: none;
+  width: min(100%, 400px);
+  height: 10px;
+}
+.share-panel .folder {
+  margin-bottom: 0;
+}
+.share-panel .text-button {
+  min-height: 32px;
+}
+.share-bar,
+.share-bar > span,
+.share-item,
+.share-kicker {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.share-bar {
+  width: 100%;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--second);
+}
+.share-bar > h2 {
+  font-size: 18px;
+  color: var(--ink);
+}
+.share-list {
+  width: 100%;
+  max-height: 36vh;
+  overflow: auto;
+}
+.share-item {
+  padding: 12px 2px;
+  border-top: 1px solid var(--border);
+  text-align: left;
+  font-size: 14px;
+  font-weight: 550;
+  gap: 14px;
+}
+.share-item:last-child {
+  border-bottom: 1px solid var(--border);
+}
+.share-thumb {
+  width: 50px;
+  height: 50px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: var(--accent);
+  background: var(--tint);
+  border-radius: 10px;
+}
+.share-thumb :is(img, video) {
+  width: 50px;
+  height: 50px;
+  object-fit: cover;
+}
+.share-item .icon-button:focus-visible,
+.share-item a:focus-visible {
+  outline-offset: -2px;
+}
+.invite {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 24px;
+  text-align: left;
+  width: 100%;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--border);
+}
+.invite > svg {
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--border);
+}
+.share-kicker {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.invite h2 {
+  margin: 10px 0;
+}
+.invite input {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 14px;
+  background: var(--base);
+  color: var(--second);
+  padding: 12px 14px;
+  margin: 16px 0;
+  text-overflow: ellipsis;
+}
+.verify-code {
+  font-size: 32px;
+  padding: 12px 15px 12px 24px;
+  letter-spacing: 0.26em;
+  background: var(--tint);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  border-radius: 12px;
+}
+@media (max-width: 700px) {
+  .share-panel {
+    padding: 22px 16px;
+  }
+  .invite {
+    grid-template-columns: 100%;
+    text-align: center;
+    justify-items: center;
+    gap: 16px;
+    padding-bottom: 18px;
+  }
+  .invite :is(.share-kicker, .flex) {
+    justify-content: center;
+  }
+  .share-panel h2 {
+    font-size: 20px;
+  }
+  .share-bar > h2 {
+    font-size: 15px;
+  }
+  .share-bar {
+    justify-content: center;
+  }
+  .share-guide {
+    grid-template-columns: 1fr;
+    gap: 18px;
+    margin-top: 30px;
+  }
+  .share-guide p {
+    margin-top: 2px;
+    font-size: 13px;
+  }
+  .share-page .drop-area h2 {
+    font-size: clamp(17px, 5vw, 21px);
+  }
+}

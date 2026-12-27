@@ -1,12 +1,12 @@
 import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent, type Event } from 'nostr-tools/pure'
 import { seats } from './stage'
 
-// Only public hosts have a signing key. Its public half doubles as the
+// Each public room has a temporary signing key. Its public half doubles as the
 // public invitation. No private room link is accepted by the directory API.
 const relays = ['wss://relay.primal.net', 'wss://nos.lol']
 const kind = 26234 // NIP-01 ephemeral range
 const topic =
-  'retroutils-voice-v1-' +
+  'retroutils-voice-v2-' +
   (globalThis.location?.origin ?? 'local') +
   (globalThis.location?.pathname ?? '/')
 const lifetime = 90_000
@@ -244,8 +244,7 @@ export function browse(update: (rooms: Listing[]) => void, status: (state: Statu
 }
 
 export class PublicRoom {
-  private key = generateSecretKey()
-  readonly invite = getPublicKey(this.key)
+  readonly invite: string
   private feed?: Feed
   private details?: Details
   private timer?: number
@@ -254,7 +253,29 @@ export class PublicRoom {
   private sent = 0
   private lastAck = 0
   private ids = new Set<string>()
-  constructor(private status: (status: Status) => void) {}
+  constructor(
+    private status: (status: Status) => void,
+    private key = generateSecretKey(),
+  ) {
+    this.invite = getPublicKey(key)
+  }
+
+  // This is an ephemeral listing identity, never an account or a private
+  // invitation. Transfer only over the encrypted link to the next moderator.
+  successorKey() {
+    return Array.from(this.key)
+  }
+  static restore(invite: string, value: number[], status: (s: Status) => void) {
+    if (
+      !Array.isArray(value) ||
+      value.length !== 32 ||
+      !value.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)
+    )
+      throw Error()
+    const restored = new PublicRoom(status, Uint8Array.from(value))
+    if (restored.invite !== invite) throw Error()
+    return restored
+  }
   private announcement() {
     if (!this.details) return
     const message = event(this.key, { type: 'room', ...this.details })
@@ -300,7 +321,7 @@ export class PublicRoom {
       this.announce()
     }, pulse)
   }
-  hide() {
+  hide(withdraw = true) {
     clearInterval(this.timer)
     clearTimeout(this.pending)
     clearTimeout(this.check)
@@ -309,7 +330,7 @@ export class PublicRoom {
     this.lastAck = 0
     this.ids.clear()
     if (!this.feed) return
-    this.feed.send(event(this.key, { type: 'leave' }))
+    if (withdraw) this.feed.send(event(this.key, { type: 'leave' }))
     this.feed.close(true)
     this.feed = undefined
   }

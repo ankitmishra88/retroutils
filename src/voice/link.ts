@@ -3,12 +3,23 @@ import { challenge, openChannel } from '../share/channel'
 import { directRTC } from '../share/peer'
 import type { Roster } from './stage'
 
+export interface RoomState {
+  type: 'roster'
+  roster: Roster
+  me: number
+  title: string
+  privateRoom: boolean
+  started: number
+  addresses: Record<number, string>
+  meshKey: string
+  listingKey?: number[]
+}
 export type Control =
-  | { type: 'join'; chat?: boolean }
+  | RoomState
+  | { type: 'join'; version: 2 }
+  | { type: 'sync' }
+  | { type: 'left' }
   | { type: 'say'; text: string }
-  | { type: 'chat'; sender: number; text: string }
-  | { type: 'roster'; roster: Roster; me: number; title?: string; privateRoom?: boolean; chat?: boolean }
-  | { type: 'active'; ids: number[] }
   | { type: 'take'; seat: number }
   | { type: 'busy' }
   | { type: 'stand' }
@@ -47,7 +58,7 @@ export class VoiceLink {
 
   constructor(
     private conn: DataConnection,
-    private host: boolean,
+    private offerer: boolean,
     secret: string,
     private handlers: Handlers,
   ) {
@@ -66,8 +77,8 @@ export class VoiceLink {
           this.pendingIn--
           if (this.done || this.closing) return
           if (!this.channel) {
-            this.channel = await openChannel(secret, this.host, this.nonce, data, 'voice')
-            if (!this.host) this.send({ type: 'join', chat: true })
+            this.channel = await openChannel(secret, this.offerer, this.nonce, data, 'voice')
+            if (!this.offerer) this.send({ type: 'join', version: 2 })
             return
           }
           const event: Packet = JSON.parse(decoder.decode(await this.channel.unseal(data)))
@@ -129,10 +140,10 @@ export class VoiceLink {
     return pc
   }
 
-  async offer(mix: MediaStreamTrack) {
-    if (this.done || this.pc || !this.host) return this.close()
+  async offer() {
+    if (this.done || this.pc || !this.offerer) return this.close()
     const pc = this.setupAudio()
-    pc.addTransceiver(mix, { direction: 'sendrecv' })
+    this.sender = pc.addTransceiver('audio', { direction: 'sendrecv' }).sender
     await pc.setLocalDescription(await pc.createOffer())
     this.send({ type: 'description', sdp: pc.localDescription!.sdp })
   }
@@ -143,14 +154,14 @@ export class VoiceLink {
       if (!this.pc?.remoteDescription) this.candidates.push(packet.ice)
       else await this.pc.addIceCandidate(packet.ice)
     } else if (packet.type === 'description') {
-      if (typeof packet.sdp !== 'string' || this.pc?.remoteDescription || (this.host && !this.pc))
+      if (typeof packet.sdp !== 'string' || this.pc?.remoteDescription || (this.offerer && !this.pc))
         throw Error()
       const pc = this.pc ?? this.setupAudio()
-      await pc.setRemoteDescription({ type: this.host ? 'answer' : 'offer', sdp: packet.sdp })
+      await pc.setRemoteDescription({ type: this.offerer ? 'answer' : 'offer', sdp: packet.sdp })
       if (this.done) return
       const streams = pc.getTransceivers()
       if (streams.length !== 1 || streams[0].receiver.track.kind !== 'audio') throw Error()
-      if (!this.host) {
+      if (!this.offerer) {
         streams[0].direction = 'sendrecv'
         this.sender = streams[0].sender
         await pc.setLocalDescription(await pc.createAnswer())
@@ -166,12 +177,16 @@ export class VoiceLink {
     await this.sender.replaceTrack(track)
   }
 
-  reject(reason: 'locked' | 'removed' | 'ended') {
-    this.send({ type: 'closed', reason })
+  depart(reason?: 'locked' | 'removed' | 'ended') {
+    this.send(reason ? { type: 'closed', reason } : { type: 'left' })
     this.closing = true
     void this.outgoing.then(() => {
       window.setTimeout(this.close, 250)
     })
+  }
+
+  get connected() {
+    return this.ready && !this.done && !this.closing
   }
 
   close = () => {

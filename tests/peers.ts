@@ -22,14 +22,15 @@ export const test = base.extend<{ receiver: Page }>({
 
 // Keep CI independent of the public pairing service. Only the offer/answer
 // exchange is local to the test. Browsers use their real WebRTC data channels.
-export function signaling() {
+export function signaling(onRegister?: (page: Page, socket: WebSocketRoute) => void) {
   const peers = new Map<string, WebSocketRoute>()
   return async (page: Page) => {
     await page.routeWebSocket('wss://0.peerjs.com/**', (socket) => {
       const id = new URL(socket.url()).searchParams.get('id')!
       peers.set(id, socket)
+      onRegister?.(page, socket)
       socket.onClose(() => {
-        peers.delete(id)
+        if (peers.get(id) === socket) peers.delete(id)
       })
       socket.onMessage((raw) => {
         const msg = JSON.parse(raw.toString())

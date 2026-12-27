@@ -59,6 +59,16 @@ export class Stage {
   locked = false
   // Do not reuse a departed chat participant’s identity.
   private assigned = new Set<number>()
+  // Roster order is also the succession order. Keep the surviving seats,
+  // locks and issued nicknames when this browser becomes moderator.
+  adopt(roster: Roster) {
+    this.locked = roster.locked
+    this.members.clear()
+    for (const m of roster.members) {
+      this.assigned.add(m.id)
+      this.members.set(m.id, { ...m })
+    }
+  }
   join() {
     let id = crypto.getRandomValues(new Uint8Array(1))[0]
     while (this.assigned.has(id)) id++

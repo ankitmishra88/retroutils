@@ -487,9 +487,9 @@ function App() {
             </p>
             <h3>3. Keep the room open</h3>
             <p>
-              The host’s browser combines the voices and sends them to listeners. Keep the host tab open
-              and the device awake. Closing it ends the room. Direct connections can fail on restrictive
-              networks.
+              Each speaker sends audio directly to the other participants. If the host leaves, the next
+              person takes over. The last person leaving or the host choosing End room closes the room.
+              Direct connections can fail on restrictive networks.
             </p>
           </div>
         </Dialog>
@@ -534,10 +534,10 @@ function App() {
             <p>
               The homepage uses public Nostr relays to find rooms. Relays can see your IP address and
               public room names, invitation codes, start times and counts. Private rooms never publish a
-              listing. The host mixes audio and forwards chat messages to everyone in the room. Chat stays
-              in memory during the session. RetroUtils doesn’t record conversations. Other people can
-              recognize your voice or record what they hear. The host and guests can see each other’s
-              network addresses. Only join rooms you trust.
+              listing. Each participant connects directly to the others for audio and chat. Chat stays in
+              memory during the session. RetroUtils doesn’t record conversations. Other people can
+              recognize your voice or record what they hear. Participants may see one another’s network
+              addresses. Only join rooms you trust.
             </p>
             <h3>Private links and connections</h3>
             <p>

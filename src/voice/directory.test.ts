@@ -1,8 +1,17 @@
 import { expect, it } from 'vitest'
-import { Listings, roomTitle, titleLimit } from './directory'
+import { Listings, PublicRoom, roomTitle, titleLimit } from './directory'
 import { chatText, ChatLimit, messageLimit } from './chat'
 
 const room = { type: 'room', title: 'Listening lounge', time: 1000, started: 700, people: 2, speaking: 1 }
+
+it('only restores the listing identity that matches the shared invite', () => {
+  const status = () => {}
+  const room = new PublicRoom(status)
+  const key = room.successorKey()
+  expect(PublicRoom.restore(room.invite, key, status).invite).toBe(room.invite)
+  expect(() => PublicRoom.restore(new PublicRoom(status).invite, key, status)).toThrow()
+  expect(() => PublicRoom.restore(room.invite, key.slice(1), status)).toThrow()
+})
 
 it('shows newly created rooms first, independent of heartbeat order', () => {
   const list = new Listings()

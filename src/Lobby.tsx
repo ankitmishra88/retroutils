@@ -222,7 +222,7 @@ export default function Lobby({ busy, error, create, join }: Props) {
       </div>
       <p className="lobby-note">
         <Globe2 size={15} />
-        Public listings use open relays. Joining a room can reveal your IP address to the host.
+        Public listings use open relays. Joining can reveal your IP address to other participants.
       </p>
     </main>
   )

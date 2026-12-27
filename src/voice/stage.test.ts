@@ -39,6 +39,24 @@ it('has eight seats and rejects invalid seat numbers and duplicate assignments',
   expect(() => readRoster({ members: [user, user], locked: false }, user.id)).toThrow()
 })
 
+it('keeps admission order, seat ownership and the lock on transfer', () => {
+  const room = new Stage()
+  const host = room.join(),
+    next = room.join(),
+    third = room.join()
+  room.locked = true
+  room.take(third, 5)
+  third.muted = true
+  const copy = new Stage()
+  const state = room.snapshot()
+  copy.adopt(state)
+  copy.members.delete(host.id)
+  expect(copy.snapshot()).toEqual({ locked: true, members: [next, third] })
+  expect(copy.take(copy.members.get(next.id)!, 5)).toBe(false)
+  copy.stand(copy.members.get(third.id)!)
+  expect(state.members[2].seat).toBe(5)
+})
+
 it('allows only STUN for direct browser connections', () => {
   const urls = directRTC.iceServers!.flatMap((server) => server.urls)
   expect(urls.length).toBeGreaterThan(0)

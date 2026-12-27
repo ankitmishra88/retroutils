@@ -1,5 +1,5 @@
 import { directory } from './directory'
-import { expect, type Page } from '@playwright/test'
+import { expect, type Page, type WebSocketRoute } from '@playwright/test'
 import { test, signaling, live } from './peers'
 
 test.beforeEach(async ({ page }) => {
@@ -173,4 +173,158 @@ test('the host can lock a room, reopen it, and disconnect a speaker', async ({
   expect(await mic(guest)).toEqual([['ended', true]])
   await action(host, 'Close')
   await expect(host.getByRole('button', { name: 'Take seat 5' })).toBeEnabled()
+})
+
+async function exitRoom(page: Page, name: 'Leave room' | 'End room') {
+  await action(page, name)
+  await page.getByRole('dialog').getByRole('button', { name, exact: true }).press('Enter')
+}
+async function chat(page: Page, text: string) {
+  if (!(await page.getByRole('log').isVisible())) await page.locator('.chat-toggle').press('Enter')
+  const input = page.getByLabel('Chat message')
+  await input.fill(text)
+  await input.press('Enter')
+}
+async function connected(page: Page, count: number) {
+  await expect(page.getByRole('button', { name: 'People in room' })).toHaveText(String(count))
+  await expect(page.getByText(/Connecting to \d/)).toHaveCount(0)
+}
+
+test('losing the pairing service preserves existing voice, chat and host controls', async ({
+  page: host,
+  receiver: guest,
+}) => {
+  const sockets = new Map<Page, WebSocketRoute>()
+  const signal = signaling((page, socket) => sockets.set(page, socket))
+  for (const p of [host, guest]) {
+    await signal(p)
+    await p.addInitScript(syntheticAudio, 520)
+  }
+  await request(guest, await create(host))
+  await connected(host, 2)
+  await action(guest, 'Take seat 1')
+  await sound(host)
+  const initial = [...sockets.values()]
+  expect(initial).toHaveLength(2)
+  await Promise.all(
+    initial.map((socket) => socket.close({ code: 1011, reason: 'Simulated interruption' })),
+  )
+  await action(host, 'Lock room')
+  await expect(guest.getByText(/Room locked/)).toBeVisible()
+  await chat(guest, 'Can you still hear me?')
+  await expect(host.getByRole('log')).toContainText('Can you still hear me?')
+  await expect.poll(() => [...sockets.values()].every((socket) => !initial.includes(socket))).toBe(true)
+  await action(host, 'Unlock room')
+  await expect(host.getByRole('button', { name: 'Invite' })).toBeEnabled()
+  await connected(guest, 2)
+  await sound(host)
+})
+
+test('guest audio and chat survive a locked host departure, with the same private invite', async ({
+  page: host,
+  receiver: next,
+  playwright,
+}) => {
+  const client = await playwright.chromium.launch()
+  const other = await client.newPage()
+  const signal = signaling()
+  try {
+    for (const [i, p] of [host, next, other].entries()) {
+      if (!live) await signal(p)
+      await p.addInitScript(syntheticAudio, 450 + i * 140)
+      if (p !== host) await directory().watch(p)
+    }
+    const link = await create(host)
+    await request(next, link)
+    await connected(next, 2)
+    await request(other, link)
+    await connected(other, 3)
+    await connected(next, 3)
+    await action(next, 'Take seat 2')
+    await sound(other)
+    await sound(host)
+    await action(other, 'Take seat 3')
+    await sound(next)
+    await action(other, 'Mute')
+    await quiet(next)
+    await action(host, 'Lock room')
+    await expect(next.getByText(/Room locked/)).toBeVisible()
+    await exitRoom(host, 'Leave room')
+    await expect(next.getByLabel('Unlock room')).toBeVisible()
+    await connected(next, 2)
+    await connected(other, 2)
+    await sound(other)
+    await quiet(next)
+    expect(await mic(other)).toEqual([['live', false]])
+    await action(other, 'Unmute')
+    await sound(next)
+    await chat(other, 'Still connected')
+    await next.locator('.chat-toggle').press('Enter')
+    await expect(next.getByRole('log')).toContainText('Still connected')
+    await chat(next, 'Same room')
+    await expect(other.getByRole('log')).toContainText('Same room')
+    await expect(next.getByRole('button', { name: 'Invite' })).toBeDisabled()
+    await action(next, 'Unlock room')
+    await expect(next.getByRole('button', { name: 'Invite' })).toBeEnabled()
+    await action(next, 'Invite')
+    await expect(next.getByLabel('Private room link')).toHaveValue(link)
+    await action(next, 'Close')
+    await request(host, link)
+    await connected(host, 3)
+    await sound(host)
+    await exitRoom(next, 'End room')
+    for (const p of [other, host]) await expect(p.getByRole('alert')).toContainText(/ended|closed/)
+    expect(await mic(next)).toEqual([['ended', true]])
+    expect(await mic(other)).toEqual([['ended', true]])
+  } finally {
+    await client.close()
+  }
+})
+
+test('closing the creator tab transfers the public listing and permits new joins', async ({
+  page: creator,
+  receiver: successor,
+  playwright,
+}) => {
+  const client = await playwright.chromium.launch()
+  const visitor = await client.newPage()
+  const signal = signaling()
+  const lobby = directory()
+  try {
+    for (const page of [creator, successor, visitor]) {
+      if (!live) await signal(page)
+      await lobby.watch(page)
+      await page.addInitScript(syntheticAudio, 480)
+    }
+    const title = 'Handoff ' + Math.random().toString(36).slice(2, 7)
+    await creator.goto('./')
+    await creator.getByLabel('Room name').fill(title)
+    await action(creator, 'Create room')
+    await action(creator, 'Invite')
+    const link = await creator.getByLabel('Public room link').inputValue()
+    await request(successor, link)
+    await connected(successor, 2)
+    await creator.close()
+    await expect(successor.getByLabel('Lock room', { exact: true })).toBeVisible()
+    await expect(successor.getByText(/Listed on homepage/)).toBeVisible()
+    await connected(successor, 1)
+    await action(successor, 'Invite')
+    await expect(successor.getByLabel('Public room link')).toHaveValue(link)
+    await action(successor, 'Close')
+    await visitor.goto('./')
+    const join = visitor.getByRole('button', { name: 'Join ' + title, exact: true })
+    await expect(join).toHaveCount(1)
+    await join.press('Enter')
+    await connected(visitor, 2)
+    await action(successor, 'Take seat 1')
+    await sound(visitor)
+    await exitRoom(successor, 'Leave room')
+    await connected(visitor, 1)
+    await expect(visitor.getByText(/Listed on homepage/)).toBeVisible()
+    await exitRoom(visitor, 'Leave room')
+    await expect(visitor.getByRole('heading', { name: 'Public rooms' })).toBeVisible()
+    await expect(join).toHaveCount(0)
+  } finally {
+    await client.close()
+  }
 })

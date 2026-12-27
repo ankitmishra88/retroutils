@@ -475,7 +475,7 @@
   }
 }
 @media (max-width: 430px) {
-  .voice-live .exit-room span,
+  .room-controls .exit-room svg,
   .voice-title .on-air {
     display: none;
   }

@@ -105,8 +105,16 @@ function Invite({ link, close, privateRoom }: { link: string; close: () => void;
   )
 }
 
-type Modal = 'invite' | 'people' | 'end'
-function LiveRoom({ view, session, leave }: { view: RoomView; session: RoomSession; leave: () => void }) {
+type Modal = 'invite' | 'people' | 'end' | 'leave'
+function LiveRoom({
+  view,
+  session,
+  leave,
+}: {
+  view: RoomView
+  session: RoomSession
+  leave: (end?: boolean) => void
+}) {
   const [modal, setModal] = useState<Modal>()
   const { members, me, locked, requesting } = view
   const [chatOpen, setChatOpen] = useState(() => matchMedia('(min-width: 1010px)').matches)
@@ -129,7 +137,8 @@ function LiveRoom({ view, session, leave }: { view: RoomView; session: RoomSessi
   const listeners = members.filter((m) => m.seat === null)
   const seated = self.seat !== null
   const close = () => setModal(undefined)
-  const end = session.host ? 'End room' : 'Leave room'
+  const ending = modal === 'end' && session.host
+  const end = ending ? 'End room' : 'Leave room'
   const who = (id: number) => (id === me ? 'You' : nickname(id))
   return (
     <main className={'voice-live' + (view.chat && chatOpen ? ' with-chat' : '')}>
@@ -162,6 +171,9 @@ function LiveRoom({ view, session, leave }: { view: RoomView; session: RoomSessi
                     onClick={() => session.lock()}
                   >
                     {locked ? <Lock size={17} /> : <Unlock size={17} />}
+                  </button>
+                  <button className="room-action exit-room" onClick={() => setModal('end')}>
+                    End room
                   </button>
                   <button
                     className="primary invite-people"
@@ -215,8 +227,14 @@ function LiveRoom({ view, session, leave }: { view: RoomView; session: RoomSessi
           {(locked || view.offline) && (
             <p role="status" className="room-notice">
               {view.offline
-                ? 'The pairing service disconnected. New people cannot join.'
+                ? 'Reconnecting the room link. Current participants can keep talking.'
                 : 'Room locked. New people cannot join.'}
+            </p>
+          )}
+          {view.missing > 0 && (
+            <p role="status" className="room-notice">
+              Connecting to {view.missing} {view.missing === 1 ? 'person' : 'people'}. Audio and chat only
+              reach connected participants.
             </p>
           )}
           <div className="voice-section">
@@ -374,12 +392,12 @@ function LiveRoom({ view, session, leave }: { view: RoomView; session: RoomSessi
               )}
               <button
                 className="room-action exit-room"
-                aria-label={end}
-                title={end}
-                onClick={() => setModal('end')}
+                aria-label="Leave room"
+                title="Leave room"
+                onClick={() => setModal('leave')}
               >
                 <LogOut size={17} />
-                <span>{session.host ? 'End' : 'Leave'}</span>
+                <span>Leave</span>
               </button>
             </div>
           </div>
@@ -399,7 +417,13 @@ function LiveRoom({ view, session, leave }: { view: RoomView; session: RoomSessi
       </div>
       <p className="voice-foot">
         <ShieldCheck size={16} />
-        {session.host ? 'Keep this tab open to host the room.' : 'Voice chat ends when the host leaves.'}
+        {view.transferred
+          ? session.host
+            ? 'You’re now the host. You can leave without ending the room.'
+            : nickname(host) + ' is now the host.'
+          : members.length > 1
+            ? 'The room stays open when the host leaves.'
+            : 'The room closes when the last person leaves.'}
       </p>
       {modal === 'invite' && view.link && (
         <Invite link={view.link} close={close} privateRoom={view.privateRoom} />
@@ -438,15 +462,19 @@ function LiveRoom({ view, session, leave }: { view: RoomView; session: RoomSessi
           )}
         </Dialog>
       )}
-      {modal === 'end' && (
+      {(modal === 'end' || modal === 'leave') && (
         <Dialog title={end + '?'} close={close}>
           <p className="room-copy">
-            {session.host
+            {ending
               ? 'Everyone will be disconnected and this invite will stop working.'
-              : 'Your microphone will disconnect. You can use the invitation to rejoin an open room.'}
+              : session.host
+                ? members.length > 1
+                  ? nickname(members[1].id) + ' will become the host. Everyone else can keep talking.'
+                  : 'You’re the last person here. Leaving will close the room.'
+                : 'Your microphone will disconnect. You can use the invitation to rejoin an open room.'}
           </p>
           <div className="flex gap-3 mt-5">
-            <button className="room-action exit-room" onClick={leave}>
+            <button className="room-action exit-room" onClick={() => leave(ending)}>
               {end}
             </button>
             <button className="room-action" onClick={close}>
@@ -507,7 +535,8 @@ export default function VoiceRoom({ invite, reset }: { invite?: string; reset: (
       setError('Audio could not start. Try a different browser.')
     }
   }
-  function leave() {
+  function leave(end = false) {
+    if (end) active.current?.stop(true)
     clear()
     reset()
   }
@@ -561,7 +590,7 @@ export default function VoiceRoom({ invite, reset }: { invite?: string; reset: (
           </button>
         )}
         {(recipient || busy) && (
-          <button className="text-button mt-4" onClick={leave}>
+          <button className="text-button mt-4" onClick={() => leave()}>
             {busy ? 'Cancel' : 'Create your own room'}
             <ChevronRight size={15} />
           </button>
@@ -572,8 +601,8 @@ export default function VoiceRoom({ invite, reset }: { invite?: string; reset: (
         No account · No recording by RetroUtils
       </div>
       <p className="room-privacy">
-        The host’s browser mixes the audio and must stay online. Voices can be recognized. The host and
-        listeners may see each other’s IP addresses.
+        Audio and chat travel directly between participants. People can recognize voices and may see one
+        another’s IP addresses.
       </p>
     </main>
   )

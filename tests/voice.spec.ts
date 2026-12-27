@@ -179,7 +179,10 @@ test('voice reaches others, respects mute and stops when people stand or leave',
   await exitRoom(host, 'End room')
   await expect(guest.getByRole('alert')).toHaveText(/ended|closed/)
   expect(await mic(host)).toEqual([['ended', true]])
-  if (live) expect(signals.some((msg) => msg.includes('OFFER'))).toBe(true)
+  if (live)
+    expect(
+      signals.some((msg) => msg.includes('OFFER') || (msg.includes('EVENT') && msg.includes('26235'))),
+    ).toBe(true)
   expect(signals.some((s) => s.includes(link.split('=')[1]) || s.includes('m=audio'))).toBe(false)
 })
 
@@ -709,5 +712,151 @@ test('a listener takes over forwarding without needing a microphone', async ({
     await expect.poll(() => mic(speaker)).toEqual([['ended', true]])
   } finally {
     await client.close()
+  }
+})
+
+async function blockPrimary(page: Page) {
+  await page.routeWebSocket('wss://0.peerjs.com/**', (socket) =>
+    socket.close({ code: 1011, reason: 'Simulated service refusal' }),
+  )
+}
+
+test('backup pairing keeps saved settings and allows retry if neither service accepts requests', async ({
+  page,
+}) => {
+  test.skip(process.env.LIVE_DIRECTORY === '1', 'Uses isolated relays to simulate an outage.')
+  await signaling()(page)
+  await create(page)
+  const name = await page.locator('.voice-title h1').innerText()
+  await exitRoom(page, 'Exit')
+  const profile = () => page.evaluate(() => localStorage.getItem('retroutils.voice.profile.v1'))
+  const before = await profile()
+  await blockPrimary(page)
+  await page.routeWebSocket(/^wss:\/\/(nos\.lol|relay\.primal\.net)\//, (socket) => {
+    if (socket.url().includes('nos.lol')) return socket.close({ code: 1011, reason: 'Offline' })
+    socket.onMessage((data) => {
+      const [op, item] = JSON.parse(data.toString())
+      if (op === 'REQ') socket.send(JSON.stringify(['EOSE', item]))
+      if (op === 'EVENT') socket.send(JSON.stringify(['OK', item.id, false, 'Read only']))
+    })
+  })
+  await action(page, 'Open my room')
+  await expect(page.getByRole('alert')).toContainText('temporarily unavailable')
+  await expect(page.locator('.saved-room h3')).toHaveText(name)
+  await expect(page.locator('.saved-room')).toContainText('Private')
+  expect(await profile()).toEqual(before)
+  await directory().watch(page)
+  await action(page, 'Open my room')
+  await connected(page, 1)
+  await expect(page.locator('.voice-title h1')).toHaveText(name)
+  await exitRoom(page, 'Exit')
+})
+
+test('backup pairing reopens a saved public room and supports guests with independent service access', async ({
+  page: host,
+  receiver: guest,
+}) => {
+  test.skip(process.env.LIVE_DIRECTORY === '1', 'Keep public test rooms on isolated relays.')
+  const lobby = directory()
+  await lobby.watch(host)
+  await lobby.watch(guest)
+  await blockPrimary(host)
+  await signaling()(guest)
+  await guest.goto('./')
+  await host.goto('./')
+  await host.getByLabel('Room name').fill('Willow Room')
+  await action(host, 'Create room')
+  await connected(host, 1)
+  await exitRoom(host, 'Exit')
+  await host.reload()
+  await action(host, 'Open my room')
+  await expect(host.locator('.voice-title h1')).toHaveText('Willow Room')
+  await expect(host.getByText(/Listed on homepage/)).toBeVisible()
+  await action(guest, 'Join Willow Room')
+  await connected(host, 2)
+  await connected(guest, 2)
+  await exitRoom(host, 'End room')
+  await expect(guest.getByRole('alert')).toContainText(/ended|closed/)
+})
+
+test('backup pairing accepts a blocked guest without changing a working host or bypassing locks', async ({
+  page: host,
+  receiver: guest,
+}) => {
+  const lobby = directory()
+  await lobby.watch(host)
+  await lobby.watch(guest)
+  await signaling()(host)
+  await blockPrimary(guest)
+  const link = await create(host)
+  await action(host, 'Lock room')
+  await request(guest, link)
+  await expect(guest.getByRole('alert')).toContainText('locked')
+  await action(host, 'Unlock room')
+  await action(guest, 'Join room')
+  await connected(host, 2)
+  await exitRoom(host, 'End room')
+  await expect(guest.getByRole('alert')).toContainText(/ended|closed/)
+})
+
+test('encrypted backup pairing preserves private voice, chat and handoff with primary service down', async ({
+  page: host,
+  receiver: next,
+  playwright,
+}) => {
+  const browser = await playwright.chromium.launch()
+  const other = await browser.newPage()
+  const { watch, frames } = directory()
+  try {
+    for (const page of [host, next, other]) {
+      await watch(page)
+      await blockPrimary(page)
+      await page.addInitScript(syntheticAudio, 510)
+    }
+    const link = await create(host)
+    const privateTitle = await host.locator('.voice-title h1').innerText()
+    const profile = await host.evaluate(() =>
+      JSON.parse(localStorage.getItem('retroutils.voice.profile.v1')!),
+    )
+    await request(next, link)
+    await connected(next, 2)
+    await request(other, link)
+    await connected(other, 3)
+    await connected(next, 3)
+    await action(other, 'Take seat 1')
+    await sound(host)
+    await sound(next)
+    await quiet(other)
+    expect(await sending(other)).toEqual({ microphones: 1, mixes: 0 })
+    await action(host, 'Chat')
+    await chat(next, 'Backup conversation')
+    await expect(host.getByRole('log')).toContainText('Backup conversation')
+    await exitRoom(host, 'Exit')
+    await expect(next.getByRole('button', { name: 'Invite' })).toBeEnabled()
+    await connected(next, 2)
+    await action(other, 'Mute')
+    await quiet(next)
+    await action(other, 'Unmute')
+    await sound(next)
+    await action(host, 'Rejoin room')
+    await connected(host, 3)
+    await sound(host)
+    const sent = frames.join('')
+    expect(sent).toContain('26235')
+    for (const value of [
+      link.split('=')[1],
+      profile.id,
+      profile.profile.name,
+      privateTitle,
+      'Backup conversation',
+      'm=audio',
+      'm=application',
+      'a=candidate:',
+    ])
+      expect(sent).not.toContain(value)
+    await exitRoom(next, 'End room')
+    await expect.poll(() => mic(other)).toEqual([['ended', true]])
+  } finally {
+    await browser.close()
   }
 })

@@ -577,10 +577,15 @@ function App() {
             <p>
               The homepage uses public Nostr relays to find rooms. Relays can see your IP address and
               public room names, invitation codes, start times and counts. Private rooms never publish a
-              listing. The host receives and forwards voice. Chat travels directly between participants
-              and stays in memory during the session. RetroUtils doesn’t record conversations. Other
-              people can recognize your voice or record what they hear. Participants may see one another’s
-              network addresses. Only join rooms you trust.
+              listing. Public and private rooms also connect to these relays for backup pairing. Relays
+              can see the timing of encrypted setup messages. Your private invite link, voice and chat
+              stay off the relays.
+            </p>
+            <p>
+              The host receives and forwards voice. Chat travels directly between participants and stays
+              in memory during the session. RetroUtils doesn’t record conversations. Other people can
+              recognize your voice or record what they hear. Participants may see one another’s network
+              addresses. Only join rooms you trust.
             </p>
             <h3>Private links and connections</h3>
             <p>

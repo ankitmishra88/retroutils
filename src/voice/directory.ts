@@ -1,9 +1,11 @@
-import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent, type Event } from 'nostr-tools/pure'
+import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import { Feed, relayEvent, type Status } from './feed'
 import { seats } from './stage'
+
+export type { Status } from './feed'
 
 // Each public room has a temporary signing key. Its public half doubles as the
 // public invitation. No private room link is accepted by the directory API.
-const relays = ['wss://relay.primal.net', 'wss://nos.lol']
 const kind = 26234 // NIP-01 ephemeral range
 const topic =
   'retroutils-voice-v3-' +
@@ -30,40 +32,10 @@ export interface Listing {
   speaking: number
 }
 type Details = Omit<Listing, 'invite'>
-export type Status = 'connecting' | 'live' | 'offline'
 
+const directory = { kind, topic, lifetime, maxContent: 640 }
 function event(key: Uint8Array, payload: object) {
-  const now = Date.now()
-  const created_at = Math.floor(now / 1000)
-  return finalizeEvent(
-    {
-      created_at,
-      kind,
-      content: JSON.stringify({ ...payload, time: now }),
-      tags: [
-        ['t', topic],
-        ['expiration', String(created_at + lifetime / 1000)],
-      ],
-    },
-    key,
-  )
-}
-
-function readEvent(value: Event) {
-  if (
-    !value ||
-    value.kind !== kind ||
-    !Array.isArray(value.tags) ||
-    !value.tags.some((t) => t[0] === 't' && t[1] === topic) ||
-    typeof value.content !== 'string' ||
-    value.content.length > 640 ||
-    Math.abs(Date.now() - value.created_at * 1000) > lifetime ||
-    !verifyEvent(value)
-  )
-    return
-  const data = JSON.parse(value.content)
-  if (!Number.isSafeInteger(data?.time) || Math.floor(data.time / 1000) !== value.created_at) return
-  return data
+  return relayEvent(directory, key, payload)
 }
 
 // The same announcement can arrive through either relay. Track withdrawals
@@ -109,104 +81,6 @@ export class Listings {
   }
 }
 
-interface Handlers {
-  connected: () => Event | undefined
-  incoming: (key: string, value: Record<string, unknown>) => void
-  status: (status: Status) => void
-  published?: (id: string) => void
-}
-
-// One subscription per relay. Never pool with file sharing or room traffic.
-class Feed {
-  private sockets = new Set<WebSocket>()
-  private ready = new Set<WebSocket>()
-  private timers = new Set<number>()
-  private stopped = false
-  private seen = new Set<string>()
-  private initial?: number
-  constructor(private handlers: Handlers) {
-    this.initial = window.setTimeout(() => {
-      if (!this.ready.size) handlers.status('offline')
-    }, 8500)
-    for (const url of relays) this.connect(url)
-  }
-  private connect(url: string, retry = 3000) {
-    if (this.stopped) return
-    const socket = new WebSocket(url)
-    this.sockets.add(socket)
-    const timeout = window.setTimeout(() => socket.close(), 12000)
-    const id = 'lobby'
-    let budget = 120
-    let start = Date.now()
-    socket.onopen = () =>
-      socket.send(JSON.stringify(['REQ', id, { kinds: [kind], '#t': [topic], limit: 0 }]))
-    socket.onerror = () => socket.close()
-    socket.onclose = () => {
-      clearTimeout(timeout)
-      this.sockets.delete(socket)
-      this.ready.delete(socket)
-      if (this.stopped) return
-      if (!this.ready.size && !this.sockets.size) this.handlers.status('offline')
-      const delay = window.setTimeout(
-        () => {
-          this.timers.delete(delay)
-          this.connect(url, Math.min(45000, retry * 2))
-        },
-        retry + Math.random() * 1000,
-      )
-      this.timers.add(delay)
-    }
-    socket.onmessage = ({ data }) => {
-      if (this.stopped || typeof data !== 'string' || data.length > 2400) return
-      try {
-        const [op, subscription, value] = JSON.parse(data)
-        if (op === 'OK' && value === true) return this.handlers.published?.(subscription)
-        if (subscription !== id) return
-        if (op === 'CLOSED') return socket.close()
-        if (op === 'EOSE' && !this.ready.has(socket)) {
-          clearTimeout(timeout)
-          retry = 3000
-          this.ready.add(socket)
-          this.handlers.status('live')
-          const hello = this.handlers.connected()
-          if (hello) socket.send(JSON.stringify(['EVENT', hello]))
-          return
-        }
-        if (op !== 'EVENT' || !this.ready.has(socket) || this.seen.has(value?.id)) return
-        if (Date.now() - start > 1000) {
-          budget = 120
-          start = Date.now()
-        }
-        if (--budget < 0) return
-        const payload = readEvent(value)
-        if (!payload) return
-        if (this.seen.size >= 2048) this.seen.clear()
-        this.seen.add(value.id)
-        this.handlers.incoming(value.pubkey, payload)
-      } catch {
-        /* Ignore malformed or unrelated traffic on public relays. */
-      }
-    }
-  }
-  send(message: Event) {
-    const frame = JSON.stringify(['EVENT', message])
-    for (const socket of this.ready)
-      if (socket.readyState === WebSocket.OPEN && socket.bufferedAmount < 65536) socket.send(frame)
-  }
-  close(flush = false) {
-    this.stopped = true
-    clearTimeout(this.initial)
-    for (const timer of this.timers) clearTimeout(timer)
-    // Allow the relays to process a final withdrawal before closing the socket.
-    // A disconnected or suspended host is also covered by the listing expiry.
-    for (const socket of this.sockets) {
-      if (flush && this.ready.has(socket)) window.setTimeout(() => socket.close(), 2000)
-      else socket.close()
-    }
-    this.ready.clear()
-  }
-}
-
 export function browse(update: (rooms: Listing[]) => void, status: (state: Status) => void) {
   const listings = new Listings()
   const key = generateSecretKey()
@@ -219,7 +93,7 @@ export function browse(update: (rooms: Listing[]) => void, status: (state: Statu
       update(rooms)
     }
   }
-  const feed = new Feed({
+  const feed = new Feed(directory, {
     connected: query,
     status,
     incoming: (id, data) => {
@@ -305,7 +179,7 @@ export class PublicRoom {
     this.details = details
     if (this.feed) return this.schedule(350)
     this.status('connecting')
-    this.feed = new Feed({
+    this.feed = new Feed(directory, {
       connected: () => this.announcement(),
       status: (s) => {
         if (s === 'offline') this.status(s)

@@ -1,8 +1,11 @@
 import type { DataConnection } from 'peerjs'
+import type { RelayPipe } from './relayPairing'
 import { challenge, openChannel } from '../share/channel'
 import { directRTC } from '../share/peer'
 import type { Roster } from './stage'
 import type { Profile } from './profile'
+
+export type VoiceConnection = DataConnection | RelayPipe
 
 export interface RoomState {
   type: 'roster'
@@ -61,7 +64,7 @@ export class VoiceLink {
   private timer?: number
 
   constructor(
-    private conn: DataConnection,
+    private conn: VoiceConnection,
     private offerer: boolean,
     secret: string,
     private handlers: Handlers,

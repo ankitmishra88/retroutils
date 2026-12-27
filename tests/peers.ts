@@ -1,4 +1,5 @@
 import { test as base, type Page, type WebSocketRoute } from '@playwright/test'
+import { directory } from './directory'
 
 export const live = process.env.LIVE_PAIRING === '1'
 
@@ -12,6 +13,7 @@ export const test = base.extend<{ receiver: Page }>({
         : undefined
     const page = await (second ?? browser).newPage({ viewport: { width: 375, height: 760 } })
     try {
+      await directory().watch(page)
       await use(page)
     } finally {
       await page.close()

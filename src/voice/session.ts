@@ -1,8 +1,9 @@
-import type { Peer, DataConnection } from 'peerjs'
+import type { Peer } from 'peerjs'
 import { makeSecret, roomId, validSecret } from '../share/channel'
 import { peerOptions } from '../share/peer'
 import { AudioRoom } from './audio'
-import { VoiceLink, type Control, type RoomState } from './link'
+import { VoiceLink, type Control, type RoomState, type VoiceConnection } from './link'
+import { RelayPairing } from './relayPairing'
 import { ChatLimit, chatText, type ChatMessage } from './chat'
 import { PublicRoom, roomTitle, type Status } from './directory'
 import { nickname, readRoster, seats, Stage, validSeat, type Roster } from './stage'
@@ -37,7 +38,10 @@ export interface RoomView extends Roster {
 }
 
 const routeError = 'Could not connect directly. Try another network or check that the room is still open.'
-const pairingError = 'Could not reach the pairing service. Check your connection and try again.'
+const pairingError = 'Room connections are temporarily unavailable. Please try again in a minute.'
+// Browsers hide WebSocket handshake status codes. Give the primary service
+// time to recover after a failed registration instead of retrying on each click.
+let primaryRetryAfter = 0
 const rejected = {
   duplicate: 'This profile is already in the room. Leave the other tab first or try again in a moment.',
   locked: 'The room is locked. Ask the host to unlock it and try again.',
@@ -57,6 +61,10 @@ export class RoomSession {
   // of that address, so existing voice/chat links survive a moderator change.
   private entrance?: Peer
   private personal?: Peer
+  private relay?: RelayPairing
+  private tryingRelay = false
+  private relayDials = new Set<number>()
+  private useRelay = new Set<number>()
   // PeerJS clears peer.id during a signaling outage. The address used to
   // validate our own roster entry must survive that interruption.
   private personalAddress?: string
@@ -186,6 +194,13 @@ export class RoomSession {
       this.token = await roomToken(this.device.id, this.secret)
       if (this.host) this.stage.join(await memberNumber(this.token))
       if (this.ended) return
+      const relay = await RelayPairing.listen(this.secret, {
+        status: () => this.refreshEntrance(),
+        accept: (address, entrance) => this.accepts(address, entrance),
+        incoming: (conn, entrance) => this.incoming(conn, entrance),
+      })
+      if (this.ended) return relay.close()
+      this.relay = relay
       if (this.host) await this.claim()
       else await this.join()
     } catch {
@@ -193,128 +208,165 @@ export class RoomSession {
     }
   }
 
-  private async join(retried = false) {
+  private accepts(address: string, entrance: boolean) {
+    if (this.ended || !this.me || !addressPattern.test(address)) return false
+    if (entrance)
+      return (
+        this.host && !this.reservations.has(address) && !Object.values(this.addresses).includes(address)
+      )
+    // Only later arrivals in the authenticated roster can contact us directly.
+    const members = this.view.members
+    const source = members.findIndex((m) => this.addresses[m.id] === address)
+    return source > members.findIndex((m) => m.id === this.view.me) && !this.links.has(members[source].id)
+  }
+
+  private incoming(conn: VoiceConnection, entrance: boolean) {
+    if (!this.accepts(conn.peer, entrance)) return conn.close()
+    if (entrance) this.connect(conn, 'admit')
+    else {
+      const member = this.view.members.find((m) => this.addresses[m.id] === conn.peer)!
+      this.connect(conn, 'accept', member.id)
+    }
+  }
+
+  private async join() {
+    this.personalAddress = this.relay!.address
+    if (Date.now() < primaryRetryAfter) return this.tryRelay()
     const { Peer } = await import('peerjs')
     if (this.ended) return
-    this.personalAddress = 'listener-' + makeSecret()
-    const peer = new Peer(this.personalAddress, peerOptions)
+    let peer: Peer
+    try {
+      peer = new Peer(this.personalAddress, peerOptions)
+    } catch {
+      return this.tryRelay()
+    }
     this.personal = peer
     peer.on('call', (call) => call.close())
-    const unavailable = () => {
-      if (this.me || this.ended || this.personal !== peer) return
-      if (!this.owned) return this.fail('Room unavailable. Check the invitation or try again shortly.')
-      // Allow time for a handoff. Some signaling services do not report a
-      // second missing destination to the same peer, so use a fresh address.
-      if (!retried) {
-        this.personal = undefined
-        clearTimeout(this.claimTimer)
-        for (const link of this.pending) {
-          this.pending.delete(link)
-          link.close()
-        }
-        peer.destroy()
-        this.claimTimer = window.setTimeout(
-          () => void this.join(true).catch(() => this.fail(pairingError)),
-          2400,
-        )
-        return
-      }
-      this.saveOwnRoom({ activeInvite: undefined })
-      this.fail('The previous conversation is unavailable. You can open your saved room again.')
-    }
+    this.claimTimer = window.setTimeout(() => this.tryRelay(), 5000)
     peer.on('open', () => {
       if (this.ended || this.personal !== peer) return
       if (this.me) return this.reconcile()
+      if (this.tryingRelay) return
       clearTimeout(this.deadline)
+      clearTimeout(this.claimTimer)
       this.deadline = window.setTimeout(() => this.fail(routeError), 32000)
       const conn = peer.connect(this.room, { serialization: 'raw', reliable: true })
       this.connect(conn, 'enter')
-      if (this.owned) {
-        // An unanswered offer differs from a slow direct connection or a
-        // locked room. Keep the invite whenever a host actually answered.
-        this.claimTimer = window.setTimeout(() => {
-          if (peer.open && !conn.open && !conn.peerConnection?.remoteDescription) unavailable()
-        }, 7500)
-      }
+      this.claimTimer = window.setTimeout(() => {
+        if (!conn.open && !conn.peerConnection?.remoteDescription) this.tryRelay()
+      }, 3800)
     })
     peer.on('error', (error) => {
       if (this.me || this.ended || this.personal !== peer) return
-      if (error.type === 'peer-unavailable') unavailable()
-      else this.fail(pairingError)
+      if (!peer.open && error.type !== 'peer-unavailable') primaryRetryAfter = Date.now() + 60000
+      this.tryRelay()
     })
     peer.on('disconnected', () => {
-      if (this.personal === peer && !this.ended && !this.me) this.fail(pairingError)
+      if (this.personal === peer && !this.me) this.tryRelay()
     })
-    peer.on('connection', (conn) => {
-      // Later arrivals dial earlier members. Only peers already admitted by
-      // the moderator may connect to a personal address, even in public rooms.
-      const members = this.view.members
-      const source = members.findIndex((m) => this.addresses[m.id] === conn.peer)
-      if (
-        !this.me ||
-        source <= members.findIndex((m) => m.id === this.view.me) ||
-        this.links.has(members[source].id)
-      )
-        return conn.close()
-      this.connect(conn, 'accept', members[source].id)
-    })
+    peer.on('connection', (conn) => this.incoming(conn, false))
   }
 
-  // The previous PeerJS registration may outlive a closed tab. Reclaim it
-  // with backoff while existing participants continue using the mesh.
+  private tryRelay() {
+    if (this.ended || this.me || this.tryingRelay) return
+    this.tryingRelay = true
+    clearTimeout(this.claimTimer)
+    clearTimeout(this.deadline)
+    this.deadline = window.setTimeout(() => this.fail(routeError), 35000)
+    for (const link of this.pending) {
+      this.pending.delete(link)
+      link.close()
+    }
+    void this.relay!.dial()
+      .then((result) => {
+        if (this.ended || this.me) {
+          if (typeof result !== 'string') result.close()
+          return
+        }
+        if (typeof result !== 'string') return this.connect(result, 'enter')
+        if (result === 'offline') return this.fail(pairingError)
+        if (result === 'direct') return this.fail(routeError)
+        if (!this.owned) return this.fail('Room unavailable. Check the invitation or try again shortly.')
+        this.saveOwnRoom({ activeInvite: undefined })
+        this.fail('The previous conversation is unavailable. You can open your saved room again.')
+      })
+      .catch(() => this.fail(pairingError))
+  }
+
+  // Keep the same invitation, roster and media if either service goes away.
+  private refreshEntrance() {
+    if (this.ended || !this.host) return
+    const available = this.entrance?.open || this.relay?.canHost
+    if (!available) {
+      if (this.me && !this.view.offline) {
+        this.patch({ offline: true })
+        this.publicRoom?.hide()
+      }
+      return
+    }
+    clearTimeout(this.deadline)
+    if (!this.me) {
+      const roster = this.stage.snapshot()
+      this.owned = { title: this.view.title, privateRoom: this.view.privateRoom, locked: roster.locked }
+      this.remember(this.owned)
+      this.patch({ ...roster, me: roster.members[0].id, link: this.invite, offline: false })
+      this.monitor()
+    } else if (this.view.offline || !this.view.link) this.patch({ offline: false, link: this.invite })
+    this.list()
+  }
+
   private async claim(delay = 800) {
-    const { Peer } = await import('peerjs')
     if (this.ended || !this.host || this.entrance) return
-    const peer = new Peer(this.room, peerOptions)
+    const fallback = () => {
+      if (!this.me) {
+        clearTimeout(this.deadline)
+        this.deadline = window.setTimeout(() => this.fail(pairingError), 9500)
+      }
+      this.relay?.verifyHosting()
+      this.refreshEntrance()
+    }
+    if (Date.now() < primaryRetryAfter) return fallback()
+    const { Peer } = await import('peerjs')
+    if (this.ended) return
+    let peer: Peer
+    try {
+      peer = new Peer(this.room, peerOptions)
+    } catch {
+      return fallback()
+    }
     this.entrance = peer
     let registered = false
-    const lost = () => {
+    this.claimTimer = window.setTimeout(fallback, 3000)
+    const lost = (conflict = false) => {
       if (this.ended || this.entrance !== peer) return
+      clearTimeout(this.claimTimer)
       this.entrance = undefined
       peer.destroy()
-      if (!this.me) return this.fail(pairingError)
-      this.patch({ offline: true })
-      this.publicRoom?.hide()
-      this.claimTimer = window.setTimeout(() => void this.claim(Math.min(delay * 2, 12000)), delay)
+      if (!conflict) primaryRetryAfter = Date.now() + 60000
+      fallback()
+      // A departed host can briefly retain the original address.
+      if (conflict && this.view.transferred)
+        this.claimTimer = window.setTimeout(() => void this.claim(Math.min(delay * 2, 12000)), delay)
     }
     peer.on('call', (call) => call.close())
-    peer.on('error', () => {
-      if (!registered) lost()
+    peer.on('error', (error) => {
+      if (!registered) lost(error.type === 'unavailable-id')
     })
     peer.on('disconnected', () => {
       if (this.ended || this.entrance !== peer) return
       if (!registered) return lost()
-      // Losing the signaling socket needn't close live WebRTC channels.
-      // The monitor reconnects this same Peer, preserving existing links.
-      this.patch({ offline: true })
-      this.publicRoom?.hide()
+      fallback()
     })
-    peer.on('close', lost)
+    peer.on('close', () => lost())
     peer.on('open', () => {
       if (this.ended || this.entrance !== peer) return
       registered = true
-      clearTimeout(this.deadline)
-      if (!this.me) {
-        const roster = this.stage.snapshot()
-        this.owned = { title: this.view.title, privateRoom: this.view.privateRoom, locked: roster.locked }
-        this.remember(this.owned)
-        this.patch({ ...roster, me: roster.members[0].id, link: this.invite, offline: false })
-        this.monitor()
-      } else this.patch({ offline: false, link: this.invite })
-      this.list()
+      clearTimeout(this.claimTimer)
+      this.refreshEntrance()
     })
     peer.on('connection', (conn) => {
-      if (
-        this.ended ||
-        !this.host ||
-        !this.me ||
-        this.entrance !== peer ||
-        !addressPattern.test(conn.peer) ||
-        this.reservations.has(conn.peer) ||
-        Object.values(this.addresses).includes(conn.peer)
-      )
-        return conn.close()
-      this.connect(conn, 'admit')
+      if (this.entrance !== peer) return conn.close()
+      this.incoming(conn, true)
     })
   }
 
@@ -340,7 +392,7 @@ export class RoomSession {
     }, 3000)
   }
 
-  private connect(conn: DataConnection, mode: 'admit' | 'enter' | 'accept' | 'dial', known?: number) {
+  private connect(conn: VoiceConnection, mode: 'admit' | 'enter' | 'accept' | 'dial', known?: number) {
     if (this.ended || !conn.reliable || conn.serialization !== 'raw') return conn.close()
     const inbound = mode === 'admit' || mode === 'accept'
     const initial = mode === 'admit' || mode === 'enter'
@@ -407,7 +459,10 @@ export class RoomSession {
         if (mode === 'admit') this.reservations.delete(conn.peer)
         if (this.ended) return
         if (id === undefined) {
-          if (mode === 'enter' && pending) this.fail(routeError)
+          if (mode === 'enter' && pending) {
+            if (this.tryingRelay) this.fail(routeError)
+            else this.tryRelay()
+          }
           return
         }
         if (this.links.get(id) !== link) return
@@ -421,6 +476,7 @@ export class RoomSession {
     if (mode === 'admit') this.reservations.add(conn.peer)
     if (id === undefined) this.pending.add(link)
     else this.links.set(id, link)
+    return link
   }
 
   private linkReady(id: number, link: VoiceLink) {
@@ -475,13 +531,43 @@ export class RoomSession {
   }
 
   private reconcile() {
+    if (!this.me || this.ended) return
     const peer = this.personal
-    if (!this.me || this.ended || !peer?.open) return
     for (const member of this.view.members) {
       const id = member.id
       if (id === this.view.me) break
-      if (this.links.has(id) || !this.addresses[id]) continue
-      this.connect(peer.connect(this.addresses[id], { serialization: 'raw', reliable: true }), 'dial', id)
+      const address = this.addresses[id]
+      if (this.links.has(id) || this.relayDials.has(id) || !address) continue
+      if (peer?.open && !this.useRelay.has(id)) {
+        const conn = peer.connect(address, { serialization: 'raw', reliable: true })
+        const link = this.connect(conn, 'dial', id)
+        window.setTimeout(() => {
+          if (
+            this.ended ||
+            !link ||
+            this.links.get(id) !== link ||
+            conn.open ||
+            conn.peerConnection?.remoteDescription
+          )
+            return
+          this.useRelay.add(id)
+          link.close()
+          this.reconcile()
+        }, 3500)
+      } else if (this.relay?.online) {
+        this.relayDials.add(id)
+        void this.relay
+          .dial(address)
+          .then((result) => {
+            if (typeof result === 'string') {
+              this.useRelay.delete(id)
+              return
+            }
+            if (this.ended || this.links.has(id) || this.addresses[id] !== address) return result.close()
+            this.connect(result, 'dial', id)
+          })
+          .finally(() => this.relayDials.delete(id))
+      }
     }
     this.count()
   }
@@ -812,6 +898,7 @@ export class RoomSession {
     clearTimeout(this.deadline)
     clearTimeout(this.claimTimer)
     this.release()
+    this.relay?.close()
     this.audio.close()
     if (this.host) this.publicRoom?.hide(endForEveryone || this.stage.members.size <= 1)
     for (const link of this.pending) link.close()

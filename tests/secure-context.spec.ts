@@ -23,4 +23,6 @@ test('HTTP explains the secure connection requirement and preserves private invi
     )
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   }
+  // Finish proxying late font and icon requests before Playwright closes the page.
+  await page.unrouteAll({ behavior: 'wait' })
 })

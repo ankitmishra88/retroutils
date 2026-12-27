@@ -31,12 +31,20 @@ import {
 import { Dialog } from './Dialog'
 import { validSecret } from './share/channel'
 import { RoomSession, type RoomView } from './voice/session'
+import { reserveRoom } from './voice/roomSlot'
 import { nickname, seats } from './voice/stage'
 import { roomTitle, titleLimit } from './voice/directory'
 import Lobby from './Lobby'
 import { Avatar } from './Avatar'
 import { ProfileButton } from './RoomProfile'
-import { loadDevice, profileKey } from './voice/profile'
+import {
+  loadDevice,
+  profileKey,
+  updateDevice,
+  type Device,
+  type RoomSettings,
+  type SavedRoom,
+} from './voice/profile'
 import type { ReactNode } from 'react'
 import RoomChat from './RoomChat'
 import './voice.css'
@@ -295,8 +303,8 @@ function LiveRoom({
           )}
           {view.missing > 0 && (
             <p role="status" className="room-notice">
-              Connecting to {view.missing} {view.missing === 1 ? 'person' : 'people'}. Audio and chat only
-              reach connected participants.
+              Connecting to {view.missing} {view.missing === 1 ? 'person' : 'people'}. Some messages or
+              voices may be delayed.
             </p>
           )}
           <div className="voice-section">
@@ -544,6 +552,15 @@ export default function VoiceRoom({
   onActiveChange: (active: boolean) => void
 }) {
   const [device, setDevice] = useState(loadDevice)
+  const currentDevice = useRef(device)
+  const pendingReset = useRef<Device | undefined>(undefined)
+  function changeDevice(next: Device) {
+    currentDevice.current = next
+    setDevice(next)
+  }
+  function remember(room: SavedRoom) {
+    changeDevice(updateDevice(currentDevice.current, { room }))
+  }
   const active = useRef<RoomSession | null>(null)
   const [view, setView] = useState<RoomView>()
   const connected = view?.me !== undefined
@@ -555,6 +572,32 @@ export default function VoiceRoom({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const recipient = invite !== undefined
+  async function saveSettings(settings: RoomSettings) {
+    setBusy(true)
+    setError('')
+    try {
+      const release = await reserveRoom()
+      if (!release) {
+        setError('Leave the active room in your other tab before editing these settings.')
+        return false
+      }
+      try {
+        if (currentDevice.current.room !== device.room) {
+          setError('Your room changed in another tab. Check the latest settings and try again.')
+          return false
+        }
+        remember(settings)
+        return true
+      } finally {
+        release()
+      }
+    } catch {
+      setError('Could not save your room settings. Please try again.')
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
   const problem =
     recipient && !validSecret(invite)
       ? 'This invite is incomplete. Ask the host for the full room link.'
@@ -564,6 +607,10 @@ export default function VoiceRoom({
   function clear() {
     active.current?.stop()
     active.current = null
+    if (pendingReset.current) {
+      changeDevice(pendingReset.current)
+      pendingReset.current = undefined
+    }
     setView(undefined)
     setBusy(false)
     setError('')
@@ -572,8 +619,11 @@ export default function VoiceRoom({
     function sync(e: StorageEvent) {
       if (e.key !== profileKey || !e.newValue) return
       const next = loadDevice()
-      if (active.current && next.id !== device.id) return
-      setDevice(next)
+      if (active.current && next.id !== device.id) {
+        pendingReset.current = next
+        return
+      }
+      changeDevice(next)
       active.current?.changeProfile(next.profile)
     }
     window.addEventListener('storage', sync)
@@ -584,7 +634,7 @@ export default function VoiceRoom({
       active.current?.stop()
     }
   }, [device.id])
-  function start(target = invite, options?: { title: string; privateRoom: boolean }) {
+  function start(target = invite, options?: RoomSettings) {
     if (active.current || problem) return
     if (recipient) history.replaceState(null, '', '#room')
     setError('')
@@ -598,6 +648,7 @@ export default function VoiceRoom({
           clear()
           setError(message)
         },
+        remember,
         options,
       )
       active.current = room
@@ -620,7 +671,7 @@ export default function VoiceRoom({
       roleLabel={self ? (active.current?.host ? 'Host' : 'Guest') + ' · You' : undefined}
       returning={self?.returning}
       change={(next) => {
-        setDevice(next)
+        changeDevice(next)
         active.current?.changeProfile(next.profile)
       }}
     />
@@ -630,10 +681,14 @@ export default function VoiceRoom({
   if (!recipient && !problem)
     return (
       <Lobby
+        key={device.id}
         profileButton={profileButton}
         busy={busy}
         error={error}
-        create={(title, privateRoom) => start(undefined, { title, privateRoom })}
+        saved={device.room}
+        temporary={device.temporary}
+        save={saveSettings}
+        open={(settings) => start(device.room?.activeInvite, settings)}
         join={(key) => start(key)}
       />
     )
@@ -688,8 +743,8 @@ export default function VoiceRoom({
         No account · No recording by RetroUtils
       </div>
       <p className="room-privacy">
-        Audio and chat travel directly between participants. People can recognize voices and may see one
-        another’s IP addresses.
+        The host forwards voice. Chat goes directly to participants. People can recognize voices and may
+        see one another’s IP addresses.
       </p>
     </main>
   )

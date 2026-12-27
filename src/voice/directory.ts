@@ -6,7 +6,7 @@ import { seats } from './stage'
 const relays = ['wss://relay.primal.net', 'wss://nos.lol']
 const kind = 26234 // NIP-01 ephemeral range
 const topic =
-  'retroutils-voice-v2-' +
+  'retroutils-voice-v3-' +
   (globalThis.location?.origin ?? 'local') +
   (globalThis.location?.pathname ?? '/')
 const lifetime = 90_000

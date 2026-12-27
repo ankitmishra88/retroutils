@@ -10,6 +10,17 @@ const action = (page: Page, name: string) =>
 const seats = (page: Page) => page.locator('.voice-seat')
 const mic = (page: Page) =>
   page.evaluate(() => window.testVoice.tracks.map((t) => [t.readyState, t.enabled]))
+const sending = (page: Page) =>
+  page.evaluate(() => {
+    const { connections, tracks } = window.testVoice
+    // A sender can retain a live mic reference after its connection closes.
+    const active = [...connections]
+      .filter((pc) => pc.connectionState === 'connected')
+      .flatMap((pc) => pc.getSenders())
+      .flatMap((s) => (s.track?.readyState === 'live' ? [s.track] : []))
+    const microphones = active.filter((t) => tracks.includes(t)).length
+    return { microphones, mixes: active.length - microphones }
+  })
 const volume = (page: Page) => page.evaluate(() => window.testVoice.level())
 const sound = async (page: Page) =>
   expect.poll(() => volume(page), { timeout: 12000 }).toBeGreaterThan(0.06)
@@ -22,7 +33,8 @@ declare global {
       level: () => number
       deny: boolean
       gain?: GainNode
-      sender?: RTCRtpSender
+      connections: Set<RTCPeerConnection>
+      capture?: MediaTrackConstraints
     }
   }
 }
@@ -30,8 +42,16 @@ declare global {
 // Replace the entire device object before app startup. Instrument the final
 // mix and silence the local output. No device or microphone permission needed.
 function syntheticAudio(frequency: number) {
-  const state: Window['testVoice'] = { tracks: [], level: () => -1, deny: false }
+  const state: Window['testVoice'] = { tracks: [], level: () => -1, deny: false, connections: new Set() }
   window.testVoice = state
+  const describe = RTCPeerConnection.prototype.setRemoteDescription as (
+    this: RTCPeerConnection,
+    description: RTCSessionDescriptionInit,
+  ) => Promise<void>
+  RTCPeerConnection.prototype.setRemoteDescription = function (desc) {
+    if (desc.sdp?.includes('m=audio')) state.connections.add(this)
+    return describe.call(this, desc)
+  }
   const connect = AudioNode.prototype.connect as (this: AudioNode, ...params: unknown[]) => AudioNode
   AudioNode.prototype.connect = function (this: AudioNode, to: AudioNode, ...rest: unknown[]) {
     if (to !== this.context.destination) return connect.call(this, to, ...rest)
@@ -55,6 +75,7 @@ function syntheticAudio(frequency: number) {
       getUserMedia: async (constraints: MediaStreamConstraints) => {
         if (state.deny || constraints.video || !constraints.audio)
           throw new DOMException('Blocked', 'NotAllowedError')
+        if (typeof constraints.audio === 'object') state.capture = constraints.audio
         const context = new AudioContext()
         await context.resume()
         const output = context.createMediaStreamDestination()
@@ -162,22 +183,14 @@ test('voice reaches others, respects mute and stops when people stand or leave',
   expect(signals.some((s) => s.includes(link.split('=')[1]) || s.includes('m=audio'))).toBe(false)
 })
 
-test('compressed speech resumes after natural silence and mute', async ({
+test('browser audio defaults survive silence and mute in both directions', async ({
   page: host,
   receiver: guest,
-  browserName,
 }) => {
   const route = signaling()
   for (const page of [host, guest]) {
     await route(page)
     await page.addInitScript(syntheticAudio, 440)
-    await page.addInitScript(() => {
-      const replace = RTCRtpSender.prototype.replaceTrack
-      RTCRtpSender.prototype.replaceTrack = function (track) {
-        if (track?.kind === 'audio') window.testVoice.sender = this
-        return replace.call(this, track)
-      }
-    })
   }
   await request(guest, await create(host))
   await action(host, 'Take seat 1')
@@ -185,29 +198,12 @@ test('compressed speech resumes after natural silence and mute', async ({
   const localSeat = host.locator('[data-seat="1"]')
   await expect(localSeat).toHaveAttribute('data-status', 'Speaking')
   await quiet(host)
-  const rate = (p: Page) =>
-    p.evaluate(() => window.testVoice.sender?.getParameters().encodings[0]?.maxBitrate)
-  if (browserName === 'chromium') await expect.poll(() => rate(host)).toBe(16000)
   await host.evaluate(() => {
     window.testVoice.gain!.gain.value = 0
   })
   await quiet(guest)
   await expect(localSeat).toHaveAttribute('data-status', 'Mic on')
   expect(await mic(host)).toEqual([['live', true]])
-  if (browserName === 'chromium') {
-    // Continuous Opus normally sends 50 packets/sec. During a quiet pause
-    // verify that DTX reduces traffic while the microphone remains live.
-    const packets = () =>
-      host.evaluate(async () => {
-        const stats = await window.testVoice.sender!.getStats()
-        const audio = [...stats.values()].find((s) => s.type === 'outbound-rtp')
-        return { count: audio.packetsSent, time: audio.timestamp }
-      })
-    const before = await packets()
-    await expect.poll(async () => (await packets()).time - before.time).toBeGreaterThan(1000)
-    const after = await packets()
-    expect((1000 * (after.count - before.count)) / (after.time - before.time)).toBeLessThan(30)
-  }
   await host.evaluate(() => {
     window.testVoice.gain!.gain.value = 0.22
   })
@@ -216,10 +212,32 @@ test('compressed speech resumes after natural silence and mute', async ({
   await quiet(guest)
   await action(host, 'Unmute')
   await sound(guest)
-  if (browserName === 'chromium') await expect.poll(() => rate(host)).toBe(16000)
   await action(guest, 'Take seat 2')
   await sound(host)
-  if (browserName === 'chromium') await expect.poll(() => rate(guest)).toBe(16000)
+  const audio = (page: Page) =>
+    page.evaluate(() => {
+      const { capture, connections } = window.testVoice
+      const [audioConnection] = connections
+      const [sender] = audioConnection.getSenders()
+      const formats = (desc: RTCSessionDescription | null) =>
+        desc!.sdp
+          .split(/\r?\n/)
+          .filter((line) => line.startsWith('a=fmtp:'))
+          .sort()
+      return {
+        channelCount: capture?.channelCount,
+        bitrate: sender!.getParameters().encodings[0]?.maxBitrate,
+        local: formats(audioConnection!.localDescription),
+        remote: formats(audioConnection!.remoteDescription),
+      }
+    })
+  const [first, second] = await Promise.all([audio(host), audio(guest)])
+  for (const stream of [first, second]) {
+    expect(stream.channelCount).toBeUndefined()
+    expect(stream.bitrate).not.toBe(16000)
+  }
+  expect(first.local).toEqual(second.remote)
+  expect(second.local).toEqual(first.remote)
 })
 
 test('the host can lock a room, reopen it, and disconnect a speaker', async ({
@@ -326,8 +344,22 @@ test('guest audio and chat survive a locked host departure, with the same privat
     await action(next, 'Take seat 2')
     await sound(other)
     await sound(host)
+    await quiet(next)
+    await expect(other.locator('[data-seat="2"]')).toHaveAttribute('data-status', 'Speaking')
+    // A guest sends just one microphone track to the host. The host sends
+    // the mix only to the third person, so the speaker cannot hear themself.
+    expect(await sending(next)).toEqual({ microphones: 1, mixes: 0 })
+    expect(await sending(host)).toEqual({ microphones: 0, mixes: 1 })
+    expect(await sending(other)).toEqual({ microphones: 0, mixes: 0 })
+    await action(host, 'Silence room audio')
+    await quiet(host)
+    await sound(other)
     await action(other, 'Take seat 3')
     await sound(next)
+    expect(await sending(host)).toEqual({ microphones: 0, mixes: 2 })
+    expect(await sending(other)).toEqual({ microphones: 1, mixes: 0 })
+    await action(host, 'Play room audio')
+    await sound(host)
     await action(other, 'Mute')
     await quiet(next)
     await action(host, 'Lock room')
@@ -338,6 +370,7 @@ test('guest audio and chat survive a locked host departure, with the same privat
     await connected(other, 2)
     await sound(other)
     await quiet(next)
+    await expect.poll(() => sending(next)).toEqual({ microphones: 0, mixes: 1 })
     expect(await mic(other)).toEqual([['live', false]])
     await action(other, 'Unmute')
     await sound(next)
@@ -619,7 +652,7 @@ for (const fallback of [false, true]) {
         const [winner, blocked] = states[0] ? [page, other] : [other, page]
         await expect(blocked.getByRole('alert')).toContainText('already has an active room')
         await exitRoom(winner, 'End room')
-        await action(blocked, 'Create room')
+        await action(blocked, 'Open my room')
         await connected(blocked, 1)
       } finally {
         await other.close()
@@ -627,3 +660,54 @@ for (const fallback of [false, true]) {
     },
   )
 }
+
+test('a listener takes over forwarding without needing a microphone', async ({
+  page: creator,
+  receiver: next,
+  playwright,
+}) => {
+  const client = await playwright.chromium.launch()
+  const speaker = await client.newPage()
+  const listener = await client.newPage()
+  const route = signaling()
+  const lobby = directory()
+  try {
+    for (const p of [creator, next, speaker, listener]) {
+      if (!live) await route(p)
+      if (p !== creator) await lobby.watch(p)
+      await p.addInitScript(syntheticAudio, 520)
+    }
+    const link = await create(creator)
+    await request(next, link)
+    await connected(next, 2)
+    await request(speaker, link)
+    await connected(speaker, 3)
+    await request(listener, link)
+    await connected(listener, 4)
+    await connected(next, 4)
+    await action(speaker, 'Take seat 4')
+    await sound(listener)
+    await sound(next)
+    expect(await sending(speaker)).toEqual({ microphones: 1, mixes: 0 })
+    expect(await sending(creator)).toEqual({ microphones: 0, mixes: 2 })
+    await exitRoom(creator, 'Exit')
+    await connected(next, 3)
+    await connected(speaker, 3)
+    await expect(next.getByRole('button', { name: 'Invite' })).toBeEnabled()
+    await expect.poll(() => sending(next)).toEqual({ microphones: 0, mixes: 1 })
+    await expect.poll(() => sending(speaker)).toEqual({ microphones: 1, mixes: 0 })
+    await action(speaker, 'Mute')
+    await quiet(listener)
+    await quiet(next)
+    await action(speaker, 'Unmute')
+    await sound(listener)
+    await sound(next)
+    await quiet(speaker)
+    expect(await mic(next)).toEqual([])
+    expect(await mic(listener)).toEqual([])
+    await exitRoom(next, 'End room')
+    await expect.poll(() => mic(speaker)).toEqual([['ended', true]])
+  } finally {
+    await client.close()
+  }
+})

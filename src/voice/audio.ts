@@ -1,5 +1,5 @@
-// Each browser mixes received voices for local playback. Only its own
-// microphone can be attached to outgoing WebRTC senders.
+// Only the host creates outputs. Each guest gets a separate mix excluding
+// their own voice. Muting local playback never mutes a forwarded stream.
 interface Input {
   playback?: HTMLAudioElement
   source: MediaStreamAudioSourceNode
@@ -13,6 +13,7 @@ export class AudioRoom {
   private monitor = this.context.createGain()
   private silent = this.context.createGain()
   private inputs = new Map<number, Input>()
+  private outputs = new Map<number, MediaStreamAudioDestinationNode>()
   private samples = new Float32Array(512)
 
   constructor() {
@@ -23,8 +24,18 @@ export class AudioRoom {
     this.monitor.connect(this.context.destination)
   }
 
+  output(id: number) {
+    let mix = this.outputs.get(id)
+    if (!mix) {
+      mix = this.context.createMediaStreamDestination()
+      this.outputs.set(id, mix)
+      for (const [source, input] of this.inputs) if (source !== id) input.gate.connect(mix)
+    }
+    return mix.stream.getAudioTracks()[0]
+  }
+
   input(id: number, track: MediaStreamTrack, enabled: boolean, local = false) {
-    this.remove(id)
+    this.removeInput(id)
     const stream = new MediaStream([track])
     // Chromium needs a playing media element to pull incoming WebRTC samples
     // into Web Audio. Keep it muted so only the controlled mix is audible.
@@ -44,6 +55,7 @@ export class AudioRoom {
     gate.gain.value = enabled ? 1 : 0
     source.connect(meter).connect(gate)
     gate.connect(local ? this.silent : this.monitor)
+    for (const [target, mix] of this.outputs) if (target !== id) gate.connect(mix)
     this.inputs.set(id, { playback, source, meter, gate, activeUntil: 0 })
   }
 
@@ -72,7 +84,7 @@ export class AudioRoom {
     return active
   }
 
-  remove(id: number) {
+  private removeInput(id: number) {
     const input = this.inputs.get(id)
     if (!input) return
     if (input.playback) {
@@ -85,8 +97,18 @@ export class AudioRoom {
     this.inputs.delete(id)
   }
 
+  remove(id: number) {
+    this.removeInput(id)
+    const mix = this.outputs.get(id)
+    if (!mix) return
+    for (const input of this.inputs.values()) input.gate.disconnect(mix)
+    for (const track of mix.stream.getTracks()) track.stop()
+    this.outputs.delete(id)
+  }
+
   close() {
     for (const id of this.inputs.keys()) this.remove(id)
+    for (const id of this.outputs.keys()) this.remove(id)
     this.context.onstatechange = null
     void this.context.close().catch(() => {})
   }

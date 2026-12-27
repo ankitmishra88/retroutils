@@ -1,4 +1,5 @@
 import { makeSecret, roomId, validSecret } from '../share/channel'
+import { roomTitle } from './directory'
 import { nickname } from './stage'
 
 export const profileKey = 'retroutils.voice.profile.v1'
@@ -11,10 +12,30 @@ export interface Profile {
   avatar: number
   photo?: string
 }
+// Local only. Never include these fields in a member's shared Profile.
+export interface RoomSettings {
+  title: string
+  privateRoom: boolean
+  locked: boolean
+}
+export interface SavedRoom extends RoomSettings {
+  activeInvite?: string
+}
 export interface Device {
   id: string
   profile: Profile
+  room?: SavedRoom
   temporary: boolean
+}
+
+export function readRoom(value: unknown): SavedRoom | undefined {
+  if (!value || typeof value !== 'object') return
+  const { title, privateRoom, locked, activeInvite } = value as SavedRoom
+  if (!roomTitle(title) || title !== roomTitle(title)) return
+  if (typeof privateRoom !== 'boolean' || typeof locked !== 'boolean') return
+  if (activeInvite !== undefined && (typeof activeInvite !== 'string' || !validSecret(activeInvite)))
+    return
+  return { title, privateRoom, locked, activeInvite }
 }
 
 export function displayName(value: unknown) {
@@ -67,7 +88,7 @@ export function newDevice(): Device {
 export function saveDevice(device: Device): Device {
   const profile = readProfile(device.profile)
   if (!profile) throw Error('Check the name and photo, then try again.')
-  const record = { id: device.id, profile }
+  const record = { id: device.id, profile, room: readRoom(device.room) }
   try {
     localStorage.setItem(profileKey, JSON.stringify(record))
     return { ...record, temporary: false }
@@ -76,16 +97,27 @@ export function saveDevice(device: Device): Device {
   }
 }
 
-export function loadDevice(): Device {
+function storedDevice(): Device | undefined {
   try {
     const stored = JSON.parse(localStorage.getItem(profileKey) ?? 'null')
     const profile = readProfile(stored?.profile)
     if (profile && typeof stored.id === 'string' && validSecret(stored.id))
-      return { id: stored.id, profile, temporary: false }
+      return { id: stored.id, profile, room: readRoom(stored.room), temporary: false }
   } catch {
     /* Browsing with site storage disabled is supported. */
   }
-  return saveDevice(newDevice())
+}
+
+export function loadDevice() {
+  return storedDevice() ?? saveDevice(newDevice())
+}
+
+// Merge with the latest record so a profile edit in another tab cannot undo a
+// rename, and an old call cannot resurrect a profile reset in another tab.
+export function updateDevice(device: Device, change: { profile: Profile } | { room: SavedRoom }) {
+  const current = storedDevice()
+  if (!current || current.id !== device.id) return { ...device, ...change, temporary: true }
+  return saveDevice({ ...current, ...change })
 }
 
 // The browser ID stays local. Only the moderator receives the room-specific

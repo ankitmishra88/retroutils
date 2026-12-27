@@ -1,7 +1,23 @@
 import { expect, it } from 'vitest'
-import { displayName, memberNumber, newDevice, readProfile, roomToken } from './profile'
+import { displayName, memberNumber, newDevice, readProfile, readRoom, roomToken } from './profile'
 import { Stage } from './stage'
 import { makeSecret } from '../share/channel'
+
+it('accepts only valid local room settings and never shares them in a profile', () => {
+  const room = { title: 'Weekend talks', privateRoom: true, locked: true, activeInvite: makeSecret() }
+  expect(readRoom({ ...room, messages: [], listingKey: [1], members: [] })).toEqual(room)
+  for (const value of [
+    null,
+    {},
+    { ...room, privateRoom: 1 },
+    { ...room, locked: 'false' },
+    { ...room, title: 'x'.repeat(21) },
+    { ...room, activeInvite: 'wrong' },
+  ])
+    expect(readRoom(value)).toBeUndefined()
+  const { profile } = newDevice()
+  expect(readProfile({ ...profile, room })).toEqual(profile)
+})
 
 it('keeps the local ID private and creates stable, room-specific member numbers', async () => {
   const first = newDevice()

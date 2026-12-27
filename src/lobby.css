@@ -164,6 +164,38 @@
   width: 100%;
   margin-top: 23px;
 }
+.saved-room {
+  margin: 22px 0 15px;
+  background: var(--tint);
+  padding: 18px;
+  border-radius: 15px;
+}
+.saved-room h3 {
+  font-size: 19px;
+  font-weight: 750;
+}
+.saved-room p,
+.saved-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.saved-room p {
+  margin-top: 5px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 550;
+}
+.saved-actions {
+  margin-top: 18px;
+}
+.lobby-create .saved-actions button,
+.lobby-create .saved-actions button.primary {
+  margin-top: 0;
+  min-height: 42px;
+  padding-inline: 12px;
+  font-size: 14px;
+}
 .lobby-note {
   font-size: 13px;
   color: var(--muted);

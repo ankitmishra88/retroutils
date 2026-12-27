@@ -10,6 +10,7 @@ import {
   photoLimit,
   photoSize,
   saveDevice,
+  updateDevice,
   type Device,
 } from './voice/profile'
 
@@ -141,7 +142,7 @@ function Editor({
           if (thumbnail.length <= photoLimit) break
         }
       }
-      save(saveDevice({ ...device, profile: { avatar: device.profile.avatar, name, photo: thumbnail } }))
+      save(updateDevice(device, { profile: { avatar: device.profile.avatar, name, photo: thumbnail } }))
     } catch {
       setError('Could not save the profile. Check the name or try a different photo.')
     }
@@ -150,8 +151,8 @@ function Editor({
     return (
       <Dialog title="Reset this profile?" close={close}>
         <p className="room-copy">
-          This browser will forget your name and photo and get a new ID. Rooms will see you as a new
-          participant. This won’t erase messages other people have already received.
+          This browser will forget your saved room, name and photo and get a new ID. Rooms will see you as
+          a new participant. This won’t erase messages other people have already received.
         </p>
         <div className="profile-actions">
           <button className="room-action exit-room" onClick={() => save(saveDevice(newDevice()))}>

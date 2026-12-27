@@ -5,8 +5,16 @@ import { AudioRoom } from './audio'
 import { VoiceLink, type Control, type RoomState } from './link'
 import { ChatLimit, chatText, type ChatMessage } from './chat'
 import { PublicRoom, roomTitle, type Status } from './directory'
-import { nickname, readRoster, Stage, validSeat, type Roster } from './stage'
-import { memberNumber, readProfile, roomToken, type Device, type Profile } from './profile'
+import { nickname, readRoster, seats, Stage, validSeat, type Roster } from './stage'
+import {
+  memberNumber,
+  readProfile,
+  roomToken,
+  type Device,
+  type Profile,
+  type RoomSettings,
+  type SavedRoom,
+} from './profile'
 import { reserveRoom } from './roomSlot'
 
 export interface RoomView extends Roster {
@@ -88,6 +96,7 @@ export class RoomSession {
     profiles: {},
   }
   private readonly secret: string
+  private owned?: SavedRoom
   host: boolean
 
   constructor(
@@ -95,7 +104,8 @@ export class RoomSession {
     private device: Device,
     private update: (view: RoomView) => void,
     private finish: (message: string) => void,
-    options?: { title: string; privateRoom: boolean },
+    private remember: (room: SavedRoom) => void,
+    options?: RoomSettings,
   ) {
     this.profile = device.profile
     this.host = invite === undefined
@@ -104,12 +114,22 @@ export class RoomSession {
       this.view.title =
         roomTitle(options?.title) || nickname(crypto.getRandomValues(new Uint8Array(1))[0]) + ' Lounge'
       this.view.privateRoom = options?.privateRoom ?? false
+      this.stage.locked = options?.locked ?? false
       if (!this.view.privateRoom) this.publicRoom = new PublicRoom(this.listing)
+    } else if (device.room?.activeInvite === invite) {
+      this.owned = device.room
     }
     this.secret = invite ?? this.publicRoom?.invite ?? makeSecret()
     const context = this.audio.context
     context.onstatechange = () => this.patch({ paused: context.state !== 'running' })
     this.resume()
+  }
+
+  // Becoming the moderator of somebody else's room never makes it ours.
+  private saveOwnRoom(change: Partial<SavedRoom>) {
+    if (!this.owned) return
+    this.owned = { ...this.owned, ...change }
+    this.remember(this.owned)
   }
 
   private listing = (listing: Status) => this.patch({ listing })
@@ -162,7 +182,7 @@ export class RoomSession {
       )
     }
     try {
-      this.room = await roomId('voice/v2/' + this.secret)
+      this.room = await roomId('voice/v3/' + this.secret)
       this.token = await roomToken(this.device.id, this.secret)
       if (this.host) this.stage.join(await memberNumber(this.token))
       if (this.ended) return
@@ -180,20 +200,35 @@ export class RoomSession {
     const peer = new Peer(this.personalAddress, peerOptions)
     this.personal = peer
     peer.on('call', (call) => call.close())
+    const enter = () => {
+      if (this.ended || this.me) return
+      this.connect(peer.connect(this.room, { serialization: 'raw', reliable: true }), 'enter')
+    }
+    let retried = false
     peer.on('open', () => {
       if (this.ended) return
       if (this.me) return this.reconcile()
       clearTimeout(this.deadline)
       this.deadline = window.setTimeout(() => this.fail(routeError), 32000)
-      this.connect(peer.connect(this.room, { serialization: 'raw', reliable: true }), 'enter')
+      enter()
     })
     peer.on('error', (error) => {
-      if (!this.me)
-        this.fail(
-          error.type === 'peer-unavailable'
-            ? 'Room unavailable. Check the invitation or try again shortly.'
-            : pairingError,
-        )
+      if (this.me || this.ended) return
+      if (error.type !== 'peer-unavailable') return this.fail(pairingError)
+      if (!this.owned) return this.fail('Room unavailable. Check the invitation or try again shortly.')
+      // Give a successor time to take over the address after handoff. Only a
+      // missing address clears the invitation, never a locked or failed call.
+      if (!retried) {
+        retried = true
+        for (const link of this.pending) {
+          this.pending.delete(link)
+          link.close()
+        }
+        this.claimTimer = window.setTimeout(enter, 2400)
+        return
+      }
+      this.saveOwnRoom({ activeInvite: undefined })
+      this.fail('The previous conversation is unavailable. You can open your saved room again.')
     })
     peer.on('disconnected', () => {
       if (!this.ended && !this.me) this.fail(pairingError)
@@ -249,6 +284,8 @@ export class RoomSession {
       clearTimeout(this.deadline)
       if (!this.me) {
         const roster = this.stage.snapshot()
+        this.owned = { title: this.view.title, privateRoom: this.view.privateRoom, locked: roster.locked }
+        this.remember(this.owned)
         this.patch({ ...roster, me: roster.members[0].id, link: this.invite, offline: false })
         this.monitor()
       } else this.patch({ offline: false, link: this.invite })
@@ -271,8 +308,12 @@ export class RoomSession {
 
   private monitor() {
     this.meter = window.setInterval(() => {
+      if (!this.host) return
       const speaking = this.audio.speaking()
-      if (speaking.join(',') !== this.view.speaking.join(',')) this.patch({ speaking })
+      if (speaking.join(',') === this.view.speaking.join(',')) return
+      this.patch({ speaking })
+      for (const link of this.links.values())
+        if (link.connected) link.send({ type: 'active', ids: speaking })
     }, 100)
     this.retry = window.setInterval(() => {
       for (const peer of [this.personal, this.entrance]) {
@@ -292,7 +333,6 @@ export class RoomSession {
     const inbound = mode === 'admit' || mode === 'accept'
     const initial = mode === 'admit' || mode === 'enter'
     let id = known
-    let remote: MediaStreamTrack | undefined
     let recognized: number | undefined
     let joined = false
     const limit = new ChatLimit()
@@ -302,7 +342,7 @@ export class RoomSession {
       message: async (event) => {
         if (this.ended) return
         if (inbound && !joined) {
-          if (event.type !== 'join' || event.version !== 2) return link.close()
+          if (event.type !== 'join' || event.version !== 3) return link.close()
           if (mode === 'admit' && this.stage.locked) return link.depart('locked')
           if (mode === 'admit' && event.token !== undefined) {
             recognized = await memberNumber(event.token)
@@ -320,7 +360,6 @@ export class RoomSession {
           this.links.set(id, link)
           this.pending.delete(link)
           this.acceptRoster(event)
-          if (remote) this.input(id, remote)
           this.linkReady(id, link)
           return
         }
@@ -336,10 +375,6 @@ export class RoomSession {
         else if (this.host) this.fromGuest(id, event, link)
         else if (id === this.leader) this.fromLeader(event)
       },
-      audio: (track) => {
-        remote = track
-        if (!this.ended && id !== undefined && this.links.get(id) === link) this.input(id, track)
-      },
       ready: () => {
         if (this.ended) return
         if (mode === 'admit') {
@@ -351,17 +386,16 @@ export class RoomSession {
           this.pending.delete(link)
           this.reservations.delete(conn.peer)
           this.addresses[id] = conn.peer
-          if (remote) this.input(id, remote)
           this.publish()
         }
         if (id !== undefined) this.linkReady(id, link)
       },
       left: () => {
-        this.pending.delete(link)
+        const pending = this.pending.delete(link)
         if (mode === 'admit') this.reservations.delete(conn.peer)
         if (this.ended) return
         if (id === undefined) {
-          if (mode === 'enter') this.fail(routeError)
+          if (mode === 'enter' && pending) this.fail(routeError)
           return
         }
         if (this.links.get(id) !== link) return
@@ -380,8 +414,7 @@ export class RoomSession {
   private linkReady(id: number, link: VoiceLink) {
     if (this.links.get(id) !== link) return
     link.send({ type: 'profile', profile: this.profile })
-    if (this.me?.seat != null && !this.me.muted && this.track)
-      void link.microphone(this.track).catch(link.close)
+    this.routeAudio(id, link)
     if (!this.host && id === this.leader) link.send({ type: 'sync' })
     this.count()
   }
@@ -400,9 +433,26 @@ export class RoomSession {
     for (const link of this.links.values()) if (link.connected) link.send({ type: 'profile', profile })
   }
 
-  private input(id: number, track: MediaStreamTrack) {
+  // Guest-to-guest links carry chat and provide a standby path for handoff.
+  // Never send microphone audio to another guest or play a standby track.
+  private routeAudio(id: number, link: VoiceLink) {
+    if (!link.connected || (!this.host && id !== this.leader)) return
     const member = this.stage.members.get(id)
-    this.audio.input(id, track, member?.seat != null && !member.muted)
+    const track = link.incomingAudio
+    if (!track || !member) return
+    if (this.host) {
+      this.audio.input(id, track, member.seat !== null && !member.muted)
+      this.forward(id, link)
+    } else {
+      // The host can mix other voices even from the audience or while muted.
+      this.audio.input(id, track, true)
+      if (this.me?.seat != null && !this.me.muted) this.microphone(this.track ?? null)
+    }
+  }
+
+  private forward(id: number, link: VoiceLink) {
+    const audible = this.view.members.some((m) => m.id !== id && m.seat !== null && !m.muted)
+    void link.sendAudio(audible ? this.audio.output(id) : null).catch(link.close)
   }
 
   private count() {
@@ -452,10 +502,17 @@ export class RoomSession {
   }
   private publish() {
     const roster = this.stage.snapshot()
+    // Keep an invitation only while other people could keep this call alive.
+    const activeInvite = roster.members.length > 1 ? this.secret : undefined
+    if (this.owned && this.owned.activeInvite !== activeInvite) this.saveOwnRoom({ activeInvite })
     this.patch(roster)
     this.count()
     this.list()
-    for (const [id, link] of this.links) if (link.connected) link.send(this.stateFor(id, roster))
+    for (const [id, link] of this.links) {
+      if (!link.connected) continue
+      this.forward(id, link)
+      link.send(this.stateFor(id, roster))
+    }
   }
   private acceptRoster(state: RoomState) {
     const roster = readRoster(state.roster, state.me)
@@ -512,7 +569,6 @@ export class RoomSession {
       title: roomTitle(state.title) || 'Voice Room',
       privateRoom: state.privateRoom,
     })
-    for (const m of roster.members) this.audio.allow(m.id, m.seat !== null && !m.muted)
     const me = this.me!
     if (me.seat !== null && before == null) {
       if (this.view.requesting !== me.seat || !this.track) return this.stand()
@@ -537,7 +593,8 @@ export class RoomSession {
     delete this.addresses[previous]
     const roster = this.stage.snapshot()
     this.host = roster.members[0]?.id === me.id
-    this.patch({ ...roster, transferred: true, offline: this.host })
+    this.patch({ ...roster, transferred: true, offline: this.host, speaking: [] })
+    for (const [id, link] of this.links) this.routeAudio(id, link)
     if (this.host) {
       this.publish()
       void this.claim()
@@ -550,6 +607,7 @@ export class RoomSession {
   }
 
   private closed(event: Extract<Control, { type: 'closed' }>) {
+    if (event.reason === 'ended') this.saveOwnRoom({ activeInvite: undefined })
     this.fail(rejected[event.reason] || 'The room is closed.')
   }
   private fromLeader(event: Control) {
@@ -558,6 +616,15 @@ export class RoomSession {
         return this.closed(event)
       case 'roster':
         return this.acceptRoster(event)
+      case 'active':
+        if (Array.isArray(event.ids) && event.ids.length <= seats)
+          this.patch({
+            speaking: event.ids.filter((id) => {
+              const member = this.stage.members.get(id)
+              return member && member.seat !== null && !member.muted
+            }),
+          })
+        return
       case 'busy':
         return this.release('Another speaker took that seat. Pick an empty seat.')
     }
@@ -567,7 +634,8 @@ export class RoomSession {
     if (!member) return
     switch (event.type) {
       case 'sync':
-        return link.send(this.stateFor(id, this.stage.snapshot()))
+        link.send(this.stateFor(id, this.stage.snapshot()))
+        return link.send({ type: 'active', ids: this.view.speaking })
       case 'take':
         if (!this.stage.take(member, event.seat)) return link.send({ type: 'busy' })
         break
@@ -618,7 +686,6 @@ export class RoomSession {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
-          channelCount: { ideal: 1 },
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
@@ -652,8 +719,9 @@ export class RoomSession {
     }
   }
   private microphone(track: MediaStreamTrack | null) {
-    for (const link of this.links.values())
-      if (link.connected) void link.microphone(track).catch(link.close)
+    if (this.host) return
+    const host = this.links.get(this.leader)
+    if (host?.connected) void host.sendAudio(track).catch(host.close)
   }
   private activate() {
     clearTimeout(this.micTimer)
@@ -696,6 +764,7 @@ export class RoomSession {
     if (this.ended || !this.host || !this.me) return false
     const title = roomTitle(value)
     if (!title || title === this.view.title) return false
+    this.saveOwnRoom({ title })
     this.patch({ title })
     this.publish()
     return true
@@ -703,6 +772,7 @@ export class RoomSession {
   lock() {
     if (!this.host) return
     this.stage.locked = !this.stage.locked
+    this.saveOwnRoom({ locked: this.stage.locked })
     this.publish()
   }
   remove(id: number) {
@@ -720,6 +790,8 @@ export class RoomSession {
   }
   stop(endForEveryone = false) {
     if (this.ended) return
+    if (endForEveryone && this.host && this.owned?.activeInvite)
+      this.saveOwnRoom({ activeInvite: undefined })
     this.ended = true
     this.releaseTab?.()
     clearInterval(this.meter)

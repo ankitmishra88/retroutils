@@ -1,7 +1,6 @@
 import type { DataConnection } from 'peerjs'
 import { challenge, openChannel } from '../share/channel'
 import { directRTC } from '../share/peer'
-import { limitSpeech, speechDescription } from './compression'
 import type { Roster } from './stage'
 import type { Profile } from './profile'
 
@@ -19,7 +18,8 @@ export interface RoomState {
 }
 export type Control =
   | RoomState
-  | { type: 'join'; version: 2; token?: string }
+  | { type: 'join'; version: 3; token?: string }
+  | { type: 'active'; ids: number[] }
   | { type: 'profile'; profile: Profile }
   | { type: 'sync' }
   | { type: 'left' }
@@ -36,7 +36,6 @@ type Packet =
 interface Handlers {
   token?: string
   message: (event: Control) => void | Promise<void>
-  audio: (track: MediaStreamTrack) => void
   ready: () => void
   left: () => void
 }
@@ -83,7 +82,7 @@ export class VoiceLink {
           if (this.done || this.closing) return
           if (!this.channel) {
             this.channel = await openChannel(secret, this.offerer, this.nonce, data, 'voice')
-            if (!this.offerer) this.send({ type: 'join', version: 2, token: handlers.token })
+            if (!this.offerer) this.send({ type: 'join', version: 3, token: handlers.token })
             return
           }
           const event: Packet = JSON.parse(decoder.decode(await this.channel.unseal(data)))
@@ -121,7 +120,6 @@ export class VoiceLink {
     }
     pc.ontrack = ({ track }) => {
       if (track.kind !== 'audio') return this.close()
-      if (!this.done) this.handlers.audio(track)
     }
     pc.onconnectionstatechange = () => {
       if (this.done) return
@@ -150,7 +148,7 @@ export class VoiceLink {
     const pc = this.setupAudio()
     this.sender = pc.addTransceiver('audio', { direction: 'sendrecv' }).sender
     await pc.setLocalDescription(await pc.createOffer())
-    this.send({ type: 'description', sdp: speechDescription(pc.localDescription!.sdp) })
+    this.send({ type: 'description', sdp: pc.localDescription!.sdp })
   }
 
   private async receive(packet: Packet) {
@@ -170,17 +168,23 @@ export class VoiceLink {
         streams[0].direction = 'sendrecv'
         this.sender = streams[0].sender
         await pc.setLocalDescription(await pc.createAnswer())
-        this.send({ type: 'description', sdp: speechDescription(pc.localDescription!.sdp) })
+        this.send({ type: 'description', sdp: pc.localDescription!.sdp })
       }
       for (const ice of this.candidates) await pc.addIceCandidate(ice)
       this.candidates = []
     } else await this.handlers.message(packet)
   }
 
-  async microphone(track: MediaStreamTrack | null) {
+  get incomingAudio() {
+    return this.pc?.getReceivers()[0]?.track
+  }
+
+  private sending: MediaStreamTrack | null = null
+  async sendAudio(track: MediaStreamTrack | null) {
     if (!this.sender || this.done) throw Error()
+    if (this.sending === track) return
+    this.sending = track
     await this.sender.replaceTrack(track)
-    if (track && !this.done && this.sender.track === track) await limitSpeech(this.sender)
   }
 
   depart(reason?: Extract<Control, { type: 'closed' }>['reason']) {

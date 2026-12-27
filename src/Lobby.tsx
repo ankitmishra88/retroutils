@@ -8,25 +8,28 @@ import {
   LoaderCircle,
   Lock,
   Mic,
+  Pencil,
   Plus,
   Radio,
   RefreshCw,
   Users,
 } from 'lucide-react'
 import { browse, roomTitle, titleLimit, type Listing, type Status } from './voice/directory'
+import type { RoomSettings, SavedRoom } from './voice/profile'
 import { seats } from './voice/stage'
 
 interface Props {
   profileButton: React.ReactNode
   busy: boolean
   error: string
-  create: (title: string, privateRoom: boolean) => void
+  saved?: SavedRoom
+  temporary: boolean
+  save: (settings: RoomSettings) => Promise<boolean>
+  open: (settings: RoomSettings) => void
   join: (invite: string) => void
 }
 
-export default function Lobby({ profileButton, busy, error, create, join }: Props) {
-  const [name, setName] = useState('')
-  const [privateRoom, setPrivateRoom] = useState(false)
+export default function Lobby({ profileButton, busy, error, saved, temporary, save, open, join }: Props) {
   const [rooms, setRooms] = useState<Listing[]>([])
   const [status, setStatus] = useState<Status>('connecting')
   const [refreshing, setRefreshing] = useState(true)
@@ -34,7 +37,7 @@ export default function Lobby({ profileButton, busy, error, create, join }: Prop
   const [attempt, setAttempt] = useState(0)
   const feed = useRef<ReturnType<typeof browse>>(undefined)
   const timer = useRef<number>(undefined)
-  const input = useRef<HTMLInputElement>(null)
+  const panel = useRef<HTMLElement>(null)
   const notice = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (error) notice.current?.scrollIntoView({ block: 'nearest' })
@@ -98,9 +101,12 @@ export default function Lobby({ profileButton, busy, error, create, join }: Prop
             >
               <RefreshCw size={17} className={searching ? 'animate-spin' : ''} />
             </button>
-            <button className="small-button lobby-jump" onClick={() => input.current?.focus()}>
-              <Plus size={16} />
-              New room
+            <button
+              className="small-button lobby-jump"
+              onClick={() => panel.current?.querySelector<HTMLElement>('input, .primary')?.focus()}
+            >
+              {saved ? <Headphones size={16} /> : <Plus size={16} />}
+              {saved ? 'My room' : 'New room'}
             </button>
           </div>
           {rooms.length > 0 ? (
@@ -170,69 +176,183 @@ export default function Lobby({ profileButton, busy, error, create, join }: Prop
             </div>
           )}
         </section>
-        <section className="panel lobby-create" aria-labelledby="start-room">
-          <h2 id="start-room">
-            <Headphones size={20} />
-            Start a room
-          </h2>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
+        <section ref={panel} className="panel lobby-create" aria-labelledby="start-room">
+          <RoomPanel
+            key={saved && [saved.title, saved.privateRoom, saved.locked, !!saved.activeInvite].join('|')}
+            saved={saved}
+            busy={busy}
+            temporary={temporary}
+            opening={busy && !joining}
+            save={save}
+            open={(settings) => {
               setJoining('')
-              create(roomTitle(name), privateRoom)
+              open(settings)
             }}
-          >
-            <label className="title-field" htmlFor="room-title">
-              Room name{' '}
-              <span>
-                Optional · {name.length} / {titleLimit}
-              </span>
-            </label>
-            <input
-              id="room-title"
-              type="text"
-              autoComplete="off"
-              placeholder="What’s on your mind?"
-              ref={input}
-              value={name}
-              dir="auto"
-              onChange={(e) => setName(e.target.value)}
-              maxLength={titleLimit}
-              disabled={busy}
-            />
-            <label className="visibility-switch">
-              <Lock size={16} /> Private room
-              <input
-                type="checkbox"
-                role="switch"
-                checked={privateRoom}
-                onChange={(e) => setPrivateRoom(e.target.checked)}
-                disabled={busy}
-                aria-describedby="visibility-hint"
-              />
-            </label>
-            <p id="visibility-hint" className="lobby-hint" aria-live="polite">
-              {privateRoom
-                ? 'Hidden from the homepage. Anyone with your invite link can join.'
-                : 'Public by default. Anyone can see this room on the homepage and join.'}
-            </p>
-            <button className="primary" disabled={busy}>
-              {busy && !joining ? (
-                <LoaderCircle size={19} className="animate-spin" />
-              ) : privateRoom ? (
-                <Lock size={17} />
-              ) : (
-                <Plus size={19} />
-              )}
-              {busy && !joining ? 'Creating…' : 'Create room'}
-            </button>
-          </form>
+          />
         </section>
       </div>
       <p className="lobby-note">
         <Globe2 size={15} />
-        Public listings use open relays. Joining can reveal your IP address to other participants.
+        The host forwards voice. Public listings use open relays. Participants may see your IP address.
       </p>
     </main>
+  )
+}
+
+function RoomPanel({
+  saved,
+  busy,
+  temporary,
+  opening,
+  save,
+  open,
+}: Pick<Props, 'saved' | 'busy' | 'temporary' | 'save' | 'open'> & { opening: boolean }) {
+  const [editing, setEditing] = useState(false)
+  const [name, setName] = useState(saved?.title ?? '')
+  const [privateRoom, setPrivateRoom] = useState(saved?.privateRoom ?? false)
+  const [locked, setLocked] = useState(saved?.locked ?? false)
+  const title = roomTitle(name)
+  if (saved && !editing) {
+    return (
+      <>
+        <div className="lobby-heading">
+          <h2 id="start-room">
+            <Headphones size={20} />
+            My room
+          </h2>
+          {!saved.activeInvite && (
+            <button
+              className="icon-button ml-auto"
+              aria-label="Edit room settings"
+              title="Edit room settings"
+              disabled={busy}
+              onClick={() => setEditing(true)}
+            >
+              <Pencil size={17} />
+            </button>
+          )}
+        </div>
+        <div className="saved-room">
+          <h3 dir="auto">{saved.title}</h3>
+          <p>
+            {saved.privateRoom ? <Lock size={15} /> : <Globe2 size={15} />}
+            {saved.privateRoom ? 'Private' : 'Public'} ·{' '}
+            {saved.locked ? 'Locked' : saved.privateRoom ? 'Invite only' : 'Listed when open'}
+          </p>
+        </div>
+        <p className="lobby-hint">
+          {saved.activeInvite
+            ? 'Return to the conversation if it’s still live. The current host manages the room.'
+            : saved.locked
+              ? 'Your room opens locked. Unlock it inside to let people join.'
+              : temporary
+                ? 'Your room settings are temporary for this visit.'
+                : 'This browser remembers your room name and settings.'}
+        </p>
+        <button className="primary" disabled={busy} onClick={() => open(saved)}>
+          {opening ? <LoaderCircle size={19} className="animate-spin" /> : <AudioLines size={19} />}
+          {opening ? 'Connecting…' : saved.activeInvite ? 'Rejoin room' : 'Open my room'}
+        </button>
+      </>
+    )
+  }
+  return (
+    <>
+      <h2 id="start-room">
+        <Headphones size={20} />
+        {saved ? 'Room settings' : 'Start a room'}
+      </h2>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault()
+          const settings = { title, privateRoom, locked }
+          if (!saved) return open(settings)
+          if (!title || busy) return
+          if (await save(settings)) setEditing(false)
+        }}
+      >
+        <label className="title-field" htmlFor="room-title">
+          Room name{' '}
+          <span>
+            {!saved && 'Optional · '}
+            {name.length} / {titleLimit}
+          </span>
+        </label>
+        <input
+          id="room-title"
+          type="text"
+          autoComplete="off"
+          placeholder="What’s on your mind?"
+          required={!!saved}
+          value={name}
+          dir="auto"
+          onChange={(e) => setName(e.target.value)}
+          maxLength={titleLimit}
+          disabled={busy}
+        />
+        <label className="visibility-switch">
+          <Lock size={16} /> Private room
+          <input
+            type="checkbox"
+            role="switch"
+            checked={privateRoom}
+            onChange={(e) => setPrivateRoom(e.target.checked)}
+            disabled={busy}
+            aria-describedby="visibility-hint"
+          />
+        </label>
+        <p id="visibility-hint" className="lobby-hint" aria-live="polite">
+          {privateRoom
+            ? 'Hidden from the homepage. Anyone with your invite link can join.'
+            : saved
+              ? 'An unlocked public room appears on the homepage.'
+              : 'Public by default. Anyone can see this room on the homepage and join.'}
+        </p>
+
+        {saved ? (
+          <>
+            <label className="visibility-switch">
+              <Lock size={16} /> Open locked
+              <input
+                type="checkbox"
+                role="switch"
+                checked={locked}
+                disabled={busy}
+                onChange={(e) => setLocked(e.target.checked)}
+              />
+            </label>
+            <div className="saved-actions">
+              <button
+                type="button"
+                className="room-action"
+                disabled={busy}
+                onClick={() => {
+                  setName(saved.title)
+                  setPrivateRoom(saved.privateRoom)
+                  setLocked(saved.locked)
+                  setEditing(false)
+                }}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="primary" disabled={busy || !title}>
+                {opening ? 'Saving…' : 'Save changes'}
+              </button>
+            </div>
+          </>
+        ) : (
+          <button className="primary" disabled={busy}>
+            {opening ? (
+              <LoaderCircle size={19} className="animate-spin" />
+            ) : privateRoom ? (
+              <Lock size={17} />
+            ) : (
+              <Plus size={19} />
+            )}
+            {opening ? 'Creating…' : 'Create room'}
+          </button>
+        )}
+      </form>
+    </>
   )
 }

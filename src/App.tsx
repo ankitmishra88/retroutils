@@ -495,17 +495,18 @@ function App() {
               unlisted. Anyone with the invite link or QR code can join an unlocked room. You can be in
               one room at a time across tabs. Leave your current room before joining another.
             </p>
+            <p>
+              After you create your room, open it again from My room. This browser remembers its name,
+              privacy and lock settings. Use the pencil to edit them. If others are still talking, choose
+              Rejoin room to return to the conversation.
+            </p>
             <h3>2. Sit down to speak</h3>
             <p>
               You join as a listener. Choose one of the eight empty seats and allow microphone access to
               speak. Mute to keep your seat or stand up to release the microphone. Open Chat to send
               messages from any seat or as a listener.
             </p>
-            <p>
-              Your browser compresses your voice before sending it. Supported browsers also send less data
-              during pauses. Mute stops your outgoing audio. The speaker button only changes what you
-              hear.
-            </p>
+            <p>Mute stops your outgoing audio. The speaker button only changes what you hear.</p>
             <h3>3. Keep the room open</h3>
             <p>
               The current host can select the pencil beside the room name to change it. The invitation
@@ -517,8 +518,9 @@ function App() {
               open People in room and select End room.
             </p>
             <p>
-              Each speaker sends audio directly to the other participants. Direct connections can fail on
-              restrictive networks.
+              Speakers send voice to the host. The host’s browser mixes the voices and sends each guest
+              one stream. Hosting uses more upload data as people join. Audio may pause briefly when the
+              host changes.
             </p>
           </div>
         </Dialog>
@@ -561,23 +563,24 @@ function App() {
             </p>
             <h3>Your room profile</h3>
             <p>
-              This browser saves your name, a small copy of your profile photo and a random device ID.
-              Each room gets a different identifier so it can recognize you when you rejoin. Room
-              participants can see and copy your name and photo. Profiles are unverified. Anyone using
-              this browser profile can use yours.
+              This browser saves your name, a small copy of your profile photo and a random device ID. It
+              also saves your room settings and a link to rejoin a continuing conversation. Each room gets
+              a different identifier so it can recognize you when you rejoin. Room participants can see
+              and copy your name and photo. Profiles are unverified. Anyone using this browser profile can
+              use yours.
             </p>
             <p>
               To start fresh, leave the room, select the pencil next to your name and choose Reset
-              profile. Clearing site data also resets your ID.
+              profile. This also forgets your saved room. Clearing site data resets both.
             </p>
             <h3>Voice room privacy</h3>
             <p>
               The homepage uses public Nostr relays to find rooms. Relays can see your IP address and
               public room names, invitation codes, start times and counts. Private rooms never publish a
-              listing. Each participant connects directly to the others for audio and chat. Chat stays in
-              memory during the session. RetroUtils doesn’t record conversations. Other people can
-              recognize your voice or record what they hear. Participants may see one another’s network
-              addresses. Only join rooms you trust.
+              listing. The host receives and forwards voice. Chat travels directly between participants
+              and stays in memory during the session. RetroUtils doesn’t record conversations. Other
+              people can recognize your voice or record what they hear. Participants may see one another’s
+              network addresses. Only join rooms you trust.
             </p>
             <h3>Private links and connections</h3>
             <p>

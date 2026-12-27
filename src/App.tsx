@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
   ArrowRightLeft,
@@ -104,12 +104,22 @@ function App() {
   const [dark, setDark] = useState(initialTheme)
   const [modal, setModal] = useState<Modal>()
   const [route, setRoute] = useState(liveRoute)
+  const [inRoom, setInRoom] = useState(false)
+  const roomChanged = useCallback((active: boolean) => {
+    setInRoom(active)
+    if (active) setModal(undefined)
+  }, [])
   const room = route.startsWith('#room')
   const share = route.startsWith('#share')
   function openTool(hash: '#share' | '#room') {
     history.replaceState(null, '', hash)
     setDrag(false)
     setRoute(hash)
+  }
+  function goHome() {
+    history.replaceState(null, '', location.pathname)
+    setRoute('#room')
+    window.scrollTo({ top: 0 })
   }
   const [drag, setDrag] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -198,7 +208,7 @@ function App() {
   const base = import.meta.env.BASE_URL
   return (
     <>
-      <header>
+      <header hidden={inRoom}>
         <div className="nav-wrap flex items-center justify-between">
           <a className="brand" href={base}>
             <img src={base + 'icon.svg'} width="36" height="36" alt="" />
@@ -266,7 +276,7 @@ function App() {
           </nav>
         </div>
       </header>
-      <div aria-hidden className="sky">
+      <div aria-hidden className="sky" hidden={inRoom}>
         <div className="dots" />
         <div className="clouds" />
       </div>
@@ -278,7 +288,8 @@ function App() {
             <VoiceRoom
               key={route}
               invite={route === '#room' ? undefined : route.slice(6)}
-              reset={() => openTool('#room')}
+              onActiveChange={roomChanged}
+              reset={goHome}
             />
           ) : (
             <QuickShare
@@ -429,7 +440,7 @@ function App() {
           )}
         </main>
       )}
-      <footer className="flex items-center justify-between">
+      <footer hidden={inRoom} className="flex items-center justify-between">
         <span>© {new Date().getFullYear()} RetroUtils</span>
         <div className="flex items-center gap-5">
           <button onClick={() => setModal('privacy')}>Privacy</button>
@@ -501,9 +512,13 @@ function App() {
               link stays the same.
             </p>
             <p>
-              Each speaker sends audio directly to the other participants. If the host leaves, the next
-              person takes over. The last person leaving or the host choosing End room closes the room.
-              Direct connections can fail on restrictive networks.
+              Exit takes you straight back to the homepage. If the host leaves, the next person takes
+              over. The room closes when the last person exits. To close it for everyone, the host can
+              open People in room and select End room.
+            </p>
+            <p>
+              Each speaker sends audio directly to the other participants. Direct connections can fail on
+              restrictive networks.
             </p>
           </div>
         </Dialog>

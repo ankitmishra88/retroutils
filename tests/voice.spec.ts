@@ -109,7 +109,13 @@ test('listening is opt-in and blocked microphones never claim a seat', async ({ 
   await action(page, 'Take seat 1')
   await expect(page.getByRole('button', { name: 'Mute', exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
-  await action(page, 'Converter')
+  await expect(page.locator('header')).toBeHidden()
+  await expect(page.locator('footer')).toBeHidden()
+  await expect(page.locator('.sky')).toBeHidden()
+  await expect(page.locator('.voice-foot')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'End room' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Exit' })).toBeInViewport()
+  await exitRoom(page, 'Exit')
   await expect.poll(() => mic(page)).toEqual([['ended', true]])
 })
 
@@ -149,8 +155,7 @@ test('voice reaches others, respects mute and stops when people stand or leave',
   await quiet(host)
   await expect.poll(() => mic(guest)).toEqual([['ended', true]])
   await expect(host.getByRole('button', { name: 'Take seat 3' })).toBeVisible()
-  await action(host, 'End room')
-  await host.getByRole('dialog').getByRole('button', { name: 'End room' }).press('Enter')
+  await exitRoom(host, 'End room')
   await expect(guest.getByRole('alert')).toHaveText(/ended|closed/)
   expect(await mic(host)).toEqual([['ended', true]])
   if (live) expect(signals.some((msg) => msg.includes('OFFER'))).toBe(true)
@@ -242,9 +247,19 @@ test('the host can lock a room, reopen it, and disconnect a speaker', async ({
   await expect(host.getByRole('button', { name: 'Take seat 5' })).toBeEnabled()
 })
 
-async function exitRoom(page: Page, name: 'Leave room' | 'End room') {
-  await action(page, name)
-  await page.getByRole('dialog').getByRole('button', { name, exact: true }).press('Enter')
+async function exitRoom(page: Page, name: 'Exit' | 'End room') {
+  if (name === 'End room') {
+    await action(page, 'People in room')
+    await action(page, name)
+    await expect(page.getByRole('dialog', { name: 'End room?' })).toBeVisible()
+    await page.getByRole('dialog').getByRole('button', { name, exact: true }).press('Enter')
+  } else {
+    await action(page, 'Exit')
+  }
+  await expect(page.getByRole('heading', { name: 'Public rooms' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Media tools' })).toBeVisible()
+  await expect(page.locator('footer')).toBeVisible()
+  expect(new URL(page.url()).hash).toBe('')
 }
 async function chat(page: Page, text: string) {
   if (!(await page.getByRole('log').isVisible())) await page.locator('.chat-toggle').press('Enter')
@@ -278,6 +293,7 @@ test('losing the pairing service preserves existing voice, chat and host control
   )
   await action(host, 'Lock room')
   await expect(guest.getByText(/Room locked/)).toBeVisible()
+  await action(host, 'Chat')
   await chat(guest, 'Can you still hear me?')
   await expect(host.getByRole('log')).toContainText('Can you still hear me?')
   await expect.poll(() => [...sockets.values()].every((socket) => !initial.includes(socket))).toBe(true)
@@ -316,7 +332,7 @@ test('guest audio and chat survive a locked host departure, with the same privat
     await quiet(next)
     await action(host, 'Lock room')
     await expect(next.getByText(/Room locked/)).toBeVisible()
-    await exitRoom(host, 'Leave room')
+    await exitRoom(host, 'Exit')
     await expect(next.getByLabel('Unlock room')).toBeVisible()
     await connected(next, 2)
     await connected(other, 2)
@@ -385,10 +401,10 @@ test('closing the creator tab transfers the public listing and permits new joins
     await connected(visitor, 2)
     await action(successor, 'Take seat 1')
     await sound(visitor)
-    await exitRoom(successor, 'Leave room')
+    await exitRoom(successor, 'Exit')
     await connected(visitor, 1)
     await expect(visitor.getByText(/Listed on homepage/)).toBeVisible()
-    await exitRoom(visitor, 'Leave room')
+    await exitRoom(visitor, 'Exit')
     await expect(visitor.getByRole('heading', { name: 'Public rooms' })).toBeVisible()
     await expect(join).toHaveCount(0)
   } finally {
@@ -443,7 +459,7 @@ test('a saved profile follows a speaker into chat and returns after host handoff
   await host.getByLabel('Display name').fill('River Song')
   await action(host, 'Save profile')
   await expect(guest.locator('[data-seat="2"]')).toContainText('River Song')
-  await exitRoom(host, 'Leave room')
+  await exitRoom(host, 'Exit')
   await expect(guest.getByRole('button', { name: 'Invite' })).toBeEnabled()
   await request(host, link)
   await connected(host, 2)
@@ -510,7 +526,7 @@ test('blocked site storage still allows a temporary profile', async ({ page }) =
   await page.getByRole('switch').check()
   await action(page, 'Create room')
   await expect(page.locator('.room-self')).toContainText('Just visiting')
-  await exitRoom(page, 'Leave room')
+  await exitRoom(page, 'Exit')
 })
 
 test('a duplicate profile cannot take over an active session', async ({
@@ -561,7 +577,7 @@ test('one active room per device across public, private and invitation tabs', as
     await action(other, 'Create room')
     await expect(other.getByRole('alert')).toContainText('already has an active room')
     await connected(first, 2)
-    await exitRoom(first, 'Leave room')
+    await exitRoom(first, 'Exit')
     await action(other, 'Create room')
     await connected(other, 1)
     await request(first, link)

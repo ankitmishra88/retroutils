@@ -14,7 +14,17 @@ async function start(host: Page, name: string, privateRoom = false) {
   await expect(host.getByRole('heading', { name, exact: true })).toBeVisible()
   await expect(host.getByText(privateRoom ? /Private · Invite only/ : /Listed on homepage/)).toBeVisible()
 }
+async function exitToHome(p: Page) {
+  await expect(p.getByRole('group', { name: 'Media tools' })).toBeHidden()
+  await p.getByRole('button', { name: 'Exit', exact: true }).click()
+  await expect(p.getByRole('heading', { name: 'Public rooms' })).toBeVisible()
+  await expect(p.getByRole('group', { name: 'Media tools' })).toBeVisible()
+  await expect(p.getByRole('dialog')).toHaveCount(0)
+  expect(new URL(p.url()).hash).toBe('')
+  await expect.poll(() => p.evaluate(() => window.scrollY)).toBe(0)
+}
 async function end(p: Page) {
+  await act(p, 'People in room')
   await act(p, 'End room')
   await p.getByRole('dialog').getByRole('button', { name: 'End room' }).press('Enter')
 }
@@ -35,6 +45,22 @@ const setup = async (...pages: Page[]) => {
   }
   return lobby
 }
+
+test('Exit returns directly to the homepage from a focused room on a short phone', async ({ page }) => {
+  await setup(page)
+  await page.setViewportSize({ width: 320, height: 568 })
+  await start(page, 'Saturday night talks', true)
+  const exit = page.getByRole('button', { name: 'Exit', exact: true })
+  await expect(exit).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole('heading', { name: 'Speakers' })).toBeInViewport()
+  await expect(page.getByRole('heading', { name: 'Listening' })).toBeInViewport()
+  await expect(page.getByRole('log')).toBeHidden()
+  await act(page, 'Chat')
+  await expect(page.getByRole('log')).toBeInViewport()
+  await expect(exit).toBeInViewport({ ratio: 1 })
+  await exitToHome(page)
+  await expect(page.locator('.voice-live')).toHaveCount(0)
+})
 
 test('room titles are limited to 20 characters on creation and rename on a phone', async ({ page }) => {
   await signaling()(page)
@@ -96,6 +122,8 @@ test('public rooms appear on other browsers, hide when locked, and allow listene
   await expect(guest.locator('.empty-seat')).toHaveCount(8)
   await expect(guest.locator('.listener-strip')).toContainText('Hidden from the room list')
   await expect(guest.locator('.listener-strip img')).toHaveCount(1)
+  await expect(host.getByRole('log')).toBeHidden()
+  await act(host, 'Chat')
   await host.getByLabel('Chat message').fill('Checking listener chat')
   await act(host, 'Send message')
   await expect(guest.getByLabel('1 new message')).toBeVisible()
@@ -114,8 +142,7 @@ test('public rooms appear on other browsers, hide when locked, and allow listene
     /Checking listener chat|hello from a listener|Hidden from the room list|data:image/,
   )
   expect(frames.join('')).not.toContain(device)
-  await act(guest, 'Leave room')
-  await guest.getByRole('dialog').getByRole('button', { name: 'Leave room' }).press('Enter')
+  await exitToHome(guest)
   await expect(join).toBeVisible()
   await end(host)
   await expect(join).toHaveCount(0)
@@ -141,10 +168,13 @@ test('private rooms never publish names, invitations or chat to the homepage', a
   await expect(guest.getByRole('button', { name: 'Rename room' })).toHaveCount(0)
   await rename(host, 'New private name')
   await expect(guest.locator('.voice-title h1')).toHaveText('New private name')
+  await act(host, 'Chat')
   await act(guest, 'Chat')
   await guest.getByLabel('Chat message').fill('Only inside this room')
   await act(guest, 'Send message')
   await expect(host.getByRole('log')).toContainText('Only inside this room')
+  await exitToHome(guest)
+  await expect(host.getByLabel('People in room')).toHaveText('1')
   expect(frames.length).toBeGreaterThan(0)
   expect(frames.join('')).not.toContain(link.split('=')[1])
   expect(frames.join('')).not.toMatch(/Unlisted sample|New private name|Only inside this room/)
@@ -193,8 +223,7 @@ test('host rename updates guests and the public listing without changing the lin
     expect(frames.join('')).not.toContain(locked)
     await act(creator, 'Unlock room')
     await expect(listed(locked)).toBeVisible()
-    await act(creator, 'Leave room')
-    await creator.getByRole('dialog').getByRole('button', { name: 'Leave room' }).click()
+    await exitToHome(creator)
     await guest.setViewportSize({ width: 320, height: 720 })
     await rename(guest, final)
     await expect(listed(final)).toBeVisible()

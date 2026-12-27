@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import {
   AudioLines,
@@ -152,7 +152,7 @@ function RenameRoom({
   )
 }
 
-type Modal = 'invite' | 'people' | 'end' | 'leave' | 'rename'
+type Modal = 'invite' | 'people' | 'end' | 'rename'
 function LiveRoom({
   view,
   session,
@@ -170,7 +170,7 @@ function LiveRoom({
     window.scrollTo({ top: 0 })
   }, [])
   const { members, me, locked, requesting } = view
-  const [chatOpen, setChatOpen] = useState(() => matchMedia('(min-width: 1010px)').matches)
+  const [chatOpen, setChatOpen] = useState(false)
   const [read, setRead] = useState(0)
   const unread = Math.max(0, (view.messages.at(-1)?.id ?? 0) - read)
   const hideChat = () => {
@@ -190,8 +190,6 @@ function LiveRoom({
   const listeners = members.filter((m) => m.seat === null)
   const seated = self.seat !== null
   const close = () => setModal(undefined)
-  const ending = modal === 'end' && session.host
-  const end = ending ? 'End room' : 'Leave room'
   const name = (id: number) => view.profiles[id]?.name ?? nickname(id)
   const who = (id: number) => (id === me ? 'You' : name(id))
   return (
@@ -238,9 +236,6 @@ function LiveRoom({
                     onClick={() => session.lock()}
                   >
                     {locked ? <Lock size={17} /> : <Unlock size={17} />}
-                  </button>
-                  <button className="room-action exit-room" onClick={() => setModal('end')}>
-                    End room
                   </button>
                   <button
                     className="primary invite-people"
@@ -389,7 +384,10 @@ function LiveRoom({
               {!listeners.length && <span className="muted">No listeners yet</span>}
             </div>
           </div>
-          <div className="room-feedback" role="status">
+          <div
+            className={view.paused || view.warning || requesting !== null ? 'room-feedback' : 'sr-only'}
+            role="status"
+          >
             {view.paused && (
               <button className="small-button" onClick={() => session.resume()}>
                 <Volume2 size={16} />
@@ -399,7 +397,7 @@ function LiveRoom({
             {view.warning ? (
               <p className="error-text">{view.warning}</p>
             ) : (
-              <p>
+              <p className={view.paused && requesting === null ? 'sr-only' : undefined}>
                 {requesting !== null
                   ? 'Waiting for microphone access…'
                   : seated
@@ -451,14 +449,9 @@ function LiveRoom({
                   {free === undefined ? 'Seats full' : 'Take a seat'}
                 </button>
               )}
-              <button
-                className="room-action exit-room"
-                aria-label="Leave room"
-                title="Leave room"
-                onClick={() => setModal('leave')}
-              >
+              <button className="room-action exit-room" title="Exit to homepage" onClick={() => leave()}>
                 <LogOut size={17} />
-                <span>Leave</span>
+                <span>Exit</span>
               </button>
             </div>
           </div>
@@ -476,15 +469,8 @@ function LiveRoom({
           </div>
         )}
       </div>
-      <p className="voice-foot">
-        <ShieldCheck size={16} />
-        {view.transferred
-          ? session.host
-            ? 'You’re now the host. You can leave without ending the room.'
-            : name(host) + ' is now the host.'
-          : members.length > 1
-            ? 'The room stays open when the host leaves.'
-            : 'The room closes when the last person leaves.'}
+      <p role="status" className="sr-only">
+        {view.transferred && (session.host ? 'You’re now the host.' : name(host) + ' is now the host.')}
       </p>
       {modal === 'rename' && session.host && <RenameRoom view={view} session={session} close={close} />}
       {modal === 'invite' && view.link && (
@@ -524,22 +510,19 @@ function LiveRoom({
               Lock the room first to prevent people from rejoining with the link.
             </p>
           )}
+          {session.host && (
+            <button className="room-action exit-room mt-5" onClick={() => setModal('end')}>
+              End room
+            </button>
+          )}
         </Dialog>
       )}
-      {(modal === 'end' || modal === 'leave') && (
-        <Dialog title={end + '?'} close={close}>
-          <p className="room-copy">
-            {ending
-              ? 'Everyone will be disconnected and this invite will stop working.'
-              : session.host
-                ? members.length > 1
-                  ? name(members[1].id) + ' will become the host. Everyone else can keep talking.'
-                  : 'You’re the last person here. Leaving will close the room.'
-                : 'Your microphone will disconnect. You can use the invitation to rejoin an open room.'}
-          </p>
+      {modal === 'end' && session.host && (
+        <Dialog title="End room?" close={close}>
+          <p className="room-copy">Everyone will be disconnected and this invite will stop working.</p>
           <div className="flex gap-3 mt-5">
-            <button className="room-action exit-room" onClick={() => leave(ending)}>
-              {end}
+            <button className="room-action exit-room" onClick={() => leave(true)}>
+              End room
             </button>
             <button className="room-action" onClick={close}>
               Cancel
@@ -551,10 +534,24 @@ function LiveRoom({
   )
 }
 
-export default function VoiceRoom({ invite, reset }: { invite?: string; reset: () => void }) {
+export default function VoiceRoom({
+  invite,
+  reset,
+  onActiveChange,
+}: {
+  invite?: string
+  reset: () => void
+  onActiveChange: (active: boolean) => void
+}) {
   const [device, setDevice] = useState(loadDevice)
   const active = useRef<RoomSession | null>(null)
   const [view, setView] = useState<RoomView>()
+  const connected = view?.me !== undefined
+  useLayoutEffect(() => {
+    if (!connected) return
+    onActiveChange(true)
+    return () => onActiveChange(false)
+  }, [connected, onActiveChange])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const recipient = invite !== undefined

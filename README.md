@@ -1,6 +1,6 @@
 # RetroUtils
 
-[Image converter](https://ankitmishra88.github.io/retroutils/) · [Background remover](https://ankitmishra88.github.io/retroutils/#background-remover) · [Quick Share](https://ankitmishra88.github.io/retroutils/#share) · [Voice Room](https://ankitmishra88.github.io/retroutils/#room) · [Deployment runs](https://github.com/ankitmishra88/retroutils/actions/workflows/pages.yml)
+[Image converter](https://gurumitra.com/) · [Background remover](https://gurumitra.com/#background-remover) · [Quick Share](https://gurumitra.com/#share) · [Voice Room](https://gurumitra.com/#room) · [Deployment runs](https://github.com/ankitmishra88/retroutils/actions/workflows/pages.yml)
 
 Convert, resize, compress, and remove image backgrounds in the browser. Quick Share sends originals directly to one person. Voice Room hosts live audio conversations with anonymous nicknames. RetroUtils is a static React and TypeScript application built with Vite and Tailwind CSS. A Web Worker handles image decoding, resizing, encoding, previews, EXIF handling, and ZIP creation. It loads WebAssembly codecs on demand.
 
@@ -25,7 +25,7 @@ Use a photo with one clear subject. Fine hair, glass, shadows, busy scenes, and 
 
 ## Share photos and videos privately
 
-1. Open [Quick Share](https://ankitmishra88.github.io/retroutils/#share), select images or videos, and choose **Create private link**. The sharing queue is separate from the converter. Files are sent unchanged, including EXIF or location information. To strip EXIF from a photo, convert it first and select the downloaded copy.
+1. Open [Quick Share](https://gurumitra.com/#share), select images or videos, and choose **Create private link**. The sharing queue is separate from the converter. Files are sent unchanged, including EXIF or location information. To strip EXIF from a photo, convert it first and select the downloaded copy.
 2. Share the complete link in a private conversation or let your peer scan the QR code. Treat both like a password. Anyone with the link can request a connection. **Revoke link** ends the invitation immediately.
 3. Your peer opens the link and selects **Request files**. Check the six-digit code with them over a trusted chat or call. Approve only if the codes match. You have ten minutes from link creation to approve. Declining closes the session.
 4. Your peer reviews the file count and total size and selects **Receive files** within two minutes. Leave both tabs open and devices awake during transfer. The recipient must save the files before closing the page or clearing the list. Saved copies cannot be revoked.
@@ -38,7 +38,7 @@ Use a photo with one clear subject. Fine hair, glass, shadows, busy scenes, and 
 
 ## Host an audio conversation
 
-1. Open [Voice Room](https://ankitmishra88.github.io/retroutils/#room) and choose **Create room**. Inside the room, choose **Invite** to copy the private link or show its QR code. The address in the host’s browser is the landing page. Use the invite link to bring people into that particular room.
+1. Open [Voice Room](https://gurumitra.com/#room) and choose **Create room**. Inside the room, choose **Invite** to copy the private link or show its QR code. The address in the host’s browser is the landing page. Use the invite link to bring people into that particular room.
 2. Guests open the invitation and choose **Join room**. Everyone starts as a listener with a randomly assigned nickname. Listening needs no camera or microphone permission. Select **Enable audio** if your browser has paused playback.
 3. Tap an empty seat and allow microphone access to speak. There are eight speaking seats. The host’s browser resolves competing requests. A green ring shows who is speaking. **Mute** keeps your seat and silences your microphone. **Stand up** stops microphone capture and frees the seat. The speaker button silences what you hear and leaves your microphone setting unchanged.
 4. The host can lock the room, open the participant list to remove someone, and end the session. Lock first to prevent removed participants from rejoining with the same invitation. Leave the host tab open and the device awake. Switching tools, reloading, or closing that tab ends the room.
@@ -87,7 +87,7 @@ npm ci
 npm run dev
 ```
 
-Open the printed URL, normally [localhost:5173/retroutils/](http://localhost:5173/retroutils/). Use the URL with the trailing slash. To preview the optimized bundle, run these commands.
+Open the printed URL, normally [localhost:5173](http://localhost:5173/). To preview the optimized bundle, run these commands.
 
 ```sh
 npm run build
@@ -118,7 +118,7 @@ Small synthetic fixtures are included. The optional full-resolution iPhone test 
 
 ```sh
 HEIC_FIXTURE=/path/to/IMG_1159.HEIC HEIC_SIZE=3024x4032 npm run test:e2e
-BASE_URL=https://ankitmishra88.github.io/retroutils/ npm run test:e2e
+BASE_URL=https://gurumitra.com/ npm run test:e2e
 ```
 
 Public regression examples include an [iPhone 15 Pro image from iOS 18](https://github.com/strukturag/libheif/issues/1190) and [original and edited iPhone 13 Pro images](https://github.com/drewnoakes/metadata-extractor/issues/594). Test private images on a local build you trust. Never place them under `public/` or commit them to the repository.
@@ -127,7 +127,9 @@ Public regression examples include an [iPhone 15 Pro image from iOS 18](https://
 
 [The Pages workflow](.github/workflows/pages.yml) runs on pushes and pull requests targeting `main` and supports manual runs. It installs locked dependencies, runs unit tests, type-checks the app, builds it, and runs Chromium tests against the production preview. Successful runs on `main` publish only `dist/` to the `github-pages` environment. Pull requests cannot deploy. No personal token is needed in repository secrets.
 
-To set up another copy, enable **GitHub Actions** as the source under **Settings → Pages**, allow the workflow to run, and push to `main`. For a different repository path, update `base` in [vite.config.ts](vite.config.ts), the canonical link in [index.html](index.html), the repository link in [App.tsx](src/App.tsx), and the paths in [playwright.config.ts](playwright.config.ts). For a custom domain served at its root, set the base path to `/`. Check the workflow log and the Pages environment for the deployed URL.
+To set up another copy, enable **GitHub Actions** as the source under **Settings → Pages**, allow the workflow to run, and push to `main`. Vite uses relative asset paths so the same build works at a domain root or a Pages project path. Update the canonical link in [index.html](index.html), the repository link in [App.tsx](src/App.tsx), and the published links in this README for your copy.
+
+For a [custom domain](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site), verify ownership in your account’s Pages settings, then set the domain in the repository’s Pages settings before pointing DNS to GitHub. Enable **Enforce HTTPS** when the certificate is ready. Test the published address with `BASE_URL` as shown above.
 
 ## Code map
 
@@ -139,4 +141,4 @@ To set up another copy, enable **GitHub Actions** as the source under **Settings
 - [Metadata](src/metadata) reads and rebuilds EXIF only when the user requests retention.
 - [Tests](tests) contain Playwright coverage and synthetic inputs. Unit tests live next to their modules.
 
-The production build includes [third-party notices](https://ankitmishra88.github.io/retroutils/licenses.txt). Additional image processing sources include [heifer-js](https://github.com/HarpeLm/Heifer), [elheif](https://github.com/hpp2334/elheif) with libheif, libde265 and Kvazaar, [jSquash](https://github.com/jamsinclair/jSquash), and [resvg](https://github.com/thx/resvg-js).
+The production build includes [third-party notices](https://gurumitra.com/licenses.txt). Additional image processing sources include [heifer-js](https://github.com/HarpeLm/Heifer), [elheif](https://github.com/hpp2334/elheif) with libheif, libde265 and Kvazaar, [jSquash](https://github.com/jamsinclair/jSquash), and [resvg](https://github.com/thx/resvg-js).

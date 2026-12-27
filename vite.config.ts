@@ -3,7 +3,8 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
-  base: '/retroutils/',
+  // Serve the same bundle at the domain root and under a Pages project path.
+  base: './',
   plugins: [
     react(),
     tailwindcss(),

@@ -193,45 +193,57 @@ export class RoomSession {
     }
   }
 
-  private async join() {
+  private async join(retried = false) {
     const { Peer } = await import('peerjs')
     if (this.ended) return
     this.personalAddress = 'listener-' + makeSecret()
     const peer = new Peer(this.personalAddress, peerOptions)
     this.personal = peer
     peer.on('call', (call) => call.close())
-    const enter = () => {
-      if (this.ended || this.me) return
-      this.connect(peer.connect(this.room, { serialization: 'raw', reliable: true }), 'enter')
-    }
-    let retried = false
-    peer.on('open', () => {
-      if (this.ended) return
-      if (this.me) return this.reconcile()
-      clearTimeout(this.deadline)
-      this.deadline = window.setTimeout(() => this.fail(routeError), 32000)
-      enter()
-    })
-    peer.on('error', (error) => {
-      if (this.me || this.ended) return
-      if (error.type !== 'peer-unavailable') return this.fail(pairingError)
+    const unavailable = () => {
+      if (this.me || this.ended || this.personal !== peer) return
       if (!this.owned) return this.fail('Room unavailable. Check the invitation or try again shortly.')
-      // Give a successor time to take over the address after handoff. Only a
-      // missing address clears the invitation, never a locked or failed call.
+      // Allow time for a handoff. Some signaling services do not report a
+      // second missing destination to the same peer, so use a fresh address.
       if (!retried) {
-        retried = true
+        this.personal = undefined
+        clearTimeout(this.claimTimer)
         for (const link of this.pending) {
           this.pending.delete(link)
           link.close()
         }
-        this.claimTimer = window.setTimeout(enter, 2400)
+        peer.destroy()
+        this.claimTimer = window.setTimeout(
+          () => void this.join(true).catch(() => this.fail(pairingError)),
+          2400,
+        )
         return
       }
       this.saveOwnRoom({ activeInvite: undefined })
       this.fail('The previous conversation is unavailable. You can open your saved room again.')
+    }
+    peer.on('open', () => {
+      if (this.ended || this.personal !== peer) return
+      if (this.me) return this.reconcile()
+      clearTimeout(this.deadline)
+      this.deadline = window.setTimeout(() => this.fail(routeError), 32000)
+      const conn = peer.connect(this.room, { serialization: 'raw', reliable: true })
+      this.connect(conn, 'enter')
+      if (this.owned) {
+        // An unanswered offer differs from a slow direct connection or a
+        // locked room. Keep the invite whenever a host actually answered.
+        this.claimTimer = window.setTimeout(() => {
+          if (peer.open && !conn.open && !conn.peerConnection?.remoteDescription) unavailable()
+        }, 7500)
+      }
+    })
+    peer.on('error', (error) => {
+      if (this.me || this.ended || this.personal !== peer) return
+      if (error.type === 'peer-unavailable') unavailable()
+      else this.fail(pairingError)
     })
     peer.on('disconnected', () => {
-      if (!this.ended && !this.me) this.fail(pairingError)
+      if (this.personal === peer && !this.ended && !this.me) this.fail(pairingError)
     })
     peer.on('connection', (conn) => {
       // Later arrivals dial earlier members. Only peers already admitted by
@@ -549,6 +561,7 @@ export class RoomSession {
         : (this.publicRoom ?? PublicRoom.restore(this.secret, state.listingKey, this.listing))
     if (!this.me) {
       clearTimeout(this.deadline)
+      clearTimeout(this.claimTimer)
       this.monitor()
     }
     this.addresses = addresses

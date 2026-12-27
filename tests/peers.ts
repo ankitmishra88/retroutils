@@ -27,6 +27,7 @@ export function signaling(onRegister?: (page: Page, socket: WebSocketRoute) => v
   return async (page: Page) => {
     await page.routeWebSocket('wss://0.peerjs.com/**', (socket) => {
       const id = new URL(socket.url()).searchParams.get('id')!
+      const expired = new Set<string>()
       peers.set(id, socket)
       onRegister?.(page, socket)
       socket.onClose(() => {
@@ -37,7 +38,11 @@ export function signaling(onRegister?: (page: Page, socket: WebSocketRoute) => v
         if (!msg.dst) return
         const target = peers.get(msg.dst)
         if (target) target.send(JSON.stringify({ ...msg, src: id }))
-        else if (msg.type === 'OFFER') socket.send(JSON.stringify({ type: 'EXPIRE', src: msg.dst }))
+        // The live service can leave repeat offers to a missing room unanswered.
+        else if (msg.type === 'OFFER' && !expired.has(msg.dst)) {
+          expired.add(msg.dst)
+          socket.send(JSON.stringify({ type: 'EXPIRE', src: msg.dst }))
+        }
       })
       socket.send(JSON.stringify({ type: 'OPEN' }))
     })

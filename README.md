@@ -1,8 +1,8 @@
 # RetroUtils
 
-[Image converter](https://ankitmishra88.github.io/retroutils/) · [Background remover](https://ankitmishra88.github.io/retroutils/#background-remover) · [Quick Share](https://ankitmishra88.github.io/retroutils/#share) · [Deployment runs](https://github.com/ankitmishra88/retroutils/actions/workflows/pages.yml)
+[Image converter](https://ankitmishra88.github.io/retroutils/) · [Background remover](https://ankitmishra88.github.io/retroutils/#background-remover) · [Quick Share](https://ankitmishra88.github.io/retroutils/#share) · [Voice Room](https://ankitmishra88.github.io/retroutils/#room) · [Deployment runs](https://github.com/ankitmishra88/retroutils/actions/workflows/pages.yml)
 
-Convert, resize, compress, and remove image backgrounds in the browser. Quick Share also lets you send originals directly to one person. RetroUtils is a static React and TypeScript application built with Vite and Tailwind CSS. A Web Worker handles image decoding, resizing, encoding, previews, EXIF handling, and ZIP creation. It loads WebAssembly codecs on demand.
+Convert, resize, compress, and remove image backgrounds in the browser. Quick Share sends originals directly to one person. Voice Room hosts live audio conversations with anonymous nicknames. RetroUtils is a static React and TypeScript application built with Vite and Tailwind CSS. A Web Worker handles image decoding, resizing, encoding, previews, EXIF handling, and ZIP creation. It loads WebAssembly codecs on demand.
 
 ## Convert an image
 
@@ -36,6 +36,19 @@ Use a photo with one clear subject. Fine hair, glass, shadows, busy scenes, and 
 
 **Limits.** Use HTTPS or localhost in a browser with WebRTC and Web Crypto. Direct connections can fail due to browser privacy settings, firewalls or network configuration. Try another browser such as Chrome or Firefox, a different network, and a fresh link. A lost connection or a stalled block can end the transfer. Browser memory and temporary storage limit how much data can be received together. Split large batches as needed. Supported [file extensions](src/share/media.ts) include HEIC, JPG, PNG, MP4, MOV and WebM. Preview support depends on the device. SVG and active document types are excluded. The app checks names and sizes and does not scan the contents for malware. Accept files only from people you trust.
 
+## Host an audio conversation
+
+1. Open [Voice Room](https://ankitmishra88.github.io/retroutils/#room) and choose **Create room**. Inside the room, choose **Invite** to copy the private link or show its QR code. The address in the host’s browser is the landing page. Use the invite link to bring people into that particular room.
+2. Guests open the invitation and choose **Join room**. Everyone starts as a listener with a randomly assigned nickname. Listening needs no camera or microphone permission. Select **Enable audio** if your browser has paused playback.
+3. Tap an empty seat and allow microphone access to speak. There are eight speaking seats. The host’s browser resolves competing requests. A green ring shows who is speaking. **Mute** keeps your seat and silences your microphone. **Stand up** stops microphone capture and frees the seat. The speaker button silences what you hear and leaves your microphone setting unchanged.
+4. The host can lock the room, open the participant list to remove someone, and end the session. Lock first to prevent removed participants from rejoining with the same invitation. Leave the host tab open and the device awake. Switching tools, reloading, or closing that tab ends the room.
+
+**Privacy.** A link grants access to an unlocked room. Share it only with trusted people. RetroUtils uses no accounts, makes no recording and saves no conversation history. Nicknames do not hide your voice or network address. The host and guests can learn one another’s IP addresses. Participants can recognize voices, record audio, or forward invitations. Your clipboard, browser or messaging service may keep the link.
+
+**Connections.** The host uses PeerJS Cloud for pairing and Google STUN for network discovery, as in Quick Share. The services see network information. The invite key stays in the URL fragment. Each guest has an encrypted control connection to the host, with a separate key context for voice. The browsers negotiate an audio-only WebRTC connection over that channel. The host receives each speaker’s audio and sends each participant a mix that excludes their own microphone. Audio is encrypted in transit between the guest and host. The host can hear the conversation. RetroUtils uses no cloud audio relay.
+
+**Limits.** HTTPS or localhost, WebRTC and Web Audio are required. Direct connections can fail on restrictive networks. Try another browser or network. Room capacity depends on the host device and upload speed, since each listener requires a separate outgoing stream. Mobile browsers can suspend background tabs. Use headphones to reduce echo.
+
 ## Format support
 
 The same ten formats can be selected as destinations for any supported still image, including when resizing within a format. Files are identified by their contents. A container can contain codecs or features that a particular decoder cannot read.
@@ -57,7 +70,7 @@ The same ten formats can be selected as destinations for any supported still ima
 
 ## Privacy and resource use
 
-- The browser requests the app, fonts, lazily loaded codecs, and optional segmentation model from the same static site. Conversion and background removal make no requests containing image data, filenames, EXIF, or conversion results. Only Quick Share connects to a peer, and only when requested. No account, server-side conversion, analytics, external font service, or API key is needed.
+- The browser requests the app, fonts, lazily loaded codecs, and optional segmentation model from the same static site. Conversion and background removal make no requests containing image data, filenames, EXIF, or conversion results. Only Quick Share and Voice Room connect to peers, and only when requested. No account, server-side conversion, analytics, external font service, or API key is needed.
 - The app only persists the theme preference in local storage. Files and previews are kept in the browser session. Downloaded copies remain on the device.
 - By default the source EXIF is discarded. Opting in to preservation can copy GPS coordinates, dates, camera details, and other standard tags into JPG, PNG, WebP, HEIC, AVIF, or TIFF. The metadata writer updates dimensions and normalizes orientation. It omits obsolete thumbnails, private MakerNotes, and XMP. A warning identifies failed or unsupported metadata transfers.
 - Work runs sequentially to avoid decoding an entire batch simultaneously. Browser memory, canvas dimensions, and codec support set practical limits. Classic ZIP archives support up to 65,535 entries and less than 4 GiB. If an archive is too large, download the individual images or split the batch.
@@ -99,6 +112,8 @@ Quick Share tests cover invitation handling, encrypted messages, rejected reques
 LIVE_PAIRING=1 VIDEO_FIXTURE=/path/to/test.webm npm run test:e2e -- tests/share.spec.ts -g "one peer"
 ```
 
+Voice Room tests use synthetic microphones and silence the test output. They check the received audio signal, microphone cleanup, permission denial, mute, seat availability, locking, removal and room closure. Run `npm run test:e2e -- tests/voice.spec.ts` for this subset. Set `LIVE_PAIRING=1` to exercise the public pairing service in the audio test.
+
 Small synthetic fixtures are included. The optional full-resolution iPhone test skips unless you set `HEIC_FIXTURE` to a local path. It verifies JPG, PNG, and WebP conversions. Supply `HEIC_SIZE` as the expected upright dimensions if different from 3024x4032. The third-party photographs are excluded from the repository.
 
 ```sh
@@ -118,6 +133,7 @@ To set up another copy, enable **GitHub Actions** as the source under **Settings
 
 - [App](src/App.tsx), [Workspace](src/Workspace.tsx), and [Dialog](src/Dialog.tsx) provide the interface.
 - [useConverter](src/useConverter.ts) owns the queue, cancellation, and object URLs.
+- [Voice Room](src/VoiceRoom.tsx) and the [voice modules](src/voice) manage seats, room membership, microphone access, per-guest audio mixes and WebRTC connections.
 - [Quick Share](src/QuickShare.tsx) presents the sender and recipient flows. The [sharing modules](src/share) handle pairing, encryption, file validation and transfer.
 - [Worker](src/conversion.worker.ts), [formats](src/formats.ts), and [codecs](src/codecs) implement the processing pipeline. [SVG rendering](src/svg.ts) runs without inserting source XML in the document.
 - [Metadata](src/metadata) reads and rebuilds EXIF only when the user requests retention.

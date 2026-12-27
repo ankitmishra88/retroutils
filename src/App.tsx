@@ -3,6 +3,7 @@ import {
   ArrowRight,
   ArrowRightLeft,
   Scissors,
+  AudioLines,
   Send,
   ChevronRight,
   CircleHelp,
@@ -20,7 +21,8 @@ import Workspace from './Workspace'
 import { Dialog } from './Dialog'
 
 const QuickShare = lazy(() => import('./QuickShare'))
-const shareRoute = () => (/^#share(?:=|$)/.test(location.hash) ? location.hash : '')
+const VoiceRoom = lazy(() => import('./VoiceRoom'))
+const liveRoute = () => (/^#(?:share|room)(?:=|$)/.test(location.hash) ? location.hash : '')
 
 const popular: [Format, Format][] = [
   ['heic', 'jpg'],
@@ -77,7 +79,14 @@ function App() {
   const c = useConverter()
   const [dark, setDark] = useState(initialTheme)
   const [modal, setModal] = useState<Modal>()
-  const [share, setShare] = useState(shareRoute)
+  const [route, setRoute] = useState(liveRoute)
+  const room = route.startsWith('#room')
+  const share = route.startsWith('#share')
+  function openTool(hash: '#share' | '#room') {
+    history.replaceState(null, '', hash)
+    setDrag(false)
+    setRoute(hash)
+  }
   const [drag, setDrag] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [quick, setQuick] = useState<[Format, Format]>()
@@ -85,23 +94,25 @@ function App() {
   const empty = !c.items.length
   const cutout = c.options.removeBackground
   function tool(next: boolean) {
-    setShare('')
+    setRoute('')
     history.replaceState(null, '', next ? '#background-remover' : location.pathname + location.search)
     setQuick(undefined)
     c.selectTool(next)
   }
   useEffect(() => {
-    const route = () => setShare(shareRoute())
-    window.addEventListener('hashchange', route)
-    return () => window.removeEventListener('hashchange', route)
+    const sync = () => setRoute(liveRoute())
+    window.addEventListener('hashchange', sync)
+    return () => window.removeEventListener('hashchange', sync)
   }, [])
   useEffect(() => {
-    document.title = share
-      ? 'Quick Share | Private photo and video links · RetroUtils'
-      : cutout
-        ? 'Background Remover | Transparent PNG · RetroUtils'
-        : 'Image Converter | HEIC to JPG, PNG, WebP & more · RetroUtils'
-  }, [cutout, share])
+    document.title = room
+      ? 'Voice Room | Anonymous audio chat · RetroUtils'
+      : share
+        ? 'Quick Share | Private photo and video links · RetroUtils'
+        : cutout
+          ? 'Background Remover | Transparent PNG · RetroUtils'
+          : 'Image Converter | HEIC to JPG, PNG, WebP & more · RetroUtils'
+  }, [cutout, share, room])
   const openPicker = () => picker.current?.click()
   const close = () => setModal(undefined)
   const themeLabel = dark ? 'Switch to light mode' : 'Switch to dark mode'
@@ -120,7 +131,7 @@ function App() {
     if (empty) window.scrollTo({ top: 0 })
   }
   useLayoutEffect(() => {
-    if (share) return
+    if (route) return
     function over(event: DragEvent) {
       if (event.dataTransfer?.types.includes('Files')) {
         event.preventDefault()
@@ -170,12 +181,12 @@ function App() {
             RetroUtils
           </a>
           <div className="tool-switch" role="group" aria-label="Media tools">
-            <button disabled={c.busy} aria-pressed={!share && !cutout} onClick={() => tool(false)}>
+            <button disabled={c.busy} aria-pressed={!route && !cutout} onClick={() => tool(false)}>
               <ArrowRightLeft size={16} /> Converter
             </button>
             <button
               disabled={c.busy}
-              aria-pressed={!share && cutout}
+              aria-pressed={!route && cutout}
               onClick={() => tool(true)}
               aria-label="Background remover"
             >
@@ -185,20 +196,31 @@ function App() {
             </button>
             <button
               disabled={c.busy}
-              aria-pressed={!!share}
+              aria-pressed={share}
+              aria-label="Quick Share"
               onClick={() => {
-                if (share) return
-                history.replaceState(null, '', '#share')
-                setDrag(false)
-                setShare('#share')
+                if (!share) openTool('#share')
               }}
             >
-              <Send size={16} /> Quick Share
+              <Send size={16} /> <span className="full-label">Quick Share</span>
+              <span className="short-label">Share</span>
+            </button>
+            <button
+              disabled={c.busy}
+              aria-pressed={room}
+              aria-label="Voice Room"
+              onClick={() => {
+                if (!room) openTool('#room')
+              }}
+            >
+              <AudioLines size={16} />
+              <span className="full-label">Voice Room</span>
+              <span className="short-label">Voice</span>
             </button>
           </div>
           <nav className="flex items-center">
-            <button className="nav-link" onClick={() => setModal(share ? 'privacy' : 'formats')}>
-              {share ? 'Privacy' : 'Supported formats'}
+            <button className="nav-link" onClick={() => setModal(route ? 'privacy' : 'formats')}>
+              {route ? 'Privacy' : 'Supported formats'}
             </button>
             <button
               className="nav-link flex gap-2 items-center"
@@ -224,16 +246,21 @@ function App() {
         <div className="dots" />
         <div className="clouds" />
       </div>
-      {share ? (
-        <Suspense fallback={<main role="status">Opening Quick Share…</main>}>
-          <QuickShare
-            key={share}
-            invite={share === '#share' ? undefined : share.slice(7)}
-            newShare={() => {
-              history.replaceState(null, '', '#share')
-              setShare('#share')
-            }}
-          />
+      {route ? (
+        <Suspense fallback={<main role="status">Opening {room ? 'Voice Room' : 'Quick Share'}…</main>}>
+          {room ? (
+            <VoiceRoom
+              key={route}
+              invite={route === '#room' ? undefined : route.slice(6)}
+              reset={() => openTool('#room')}
+            />
+          ) : (
+            <QuickShare
+              key={route}
+              invite={route === '#share' ? undefined : route.slice(7)}
+              newShare={() => openTool('#share')}
+            />
+          )}
         </Suspense>
       ) : (
         <main className={empty ? '' : 'loaded'}>
@@ -418,7 +445,29 @@ function App() {
           </div>
         </Dialog>
       )}
-      {modal === 'help' && !share && (
+      {modal === 'help' && room && (
+        <Dialog title="How Voice Room works" close={close}>
+          <div className="explain">
+            <h3>1. Invite people</h3>
+            <p>
+              Create a room and send the private link or show its QR code. Anyone with the link can join
+              while the room is unlocked. Everyone gets a random nickname.
+            </p>
+            <h3>2. Sit down to speak</h3>
+            <p>
+              You join as a listener. Choose one of the eight empty seats and allow microphone access to
+              speak. Mute to keep your seat or stand up to release the microphone.
+            </p>
+            <h3>3. Keep the room open</h3>
+            <p>
+              The host’s browser combines the voices and sends them to listeners. Keep the host tab open
+              and the device awake. Closing it ends the room. Direct connections can fail on restrictive
+              networks.
+            </p>
+          </div>
+        </Dialog>
+      )}
+      {modal === 'help' && !route && (
         <Dialog title="How it works" close={close}>
           <div className="explain">
             <h3>1. Choose images</h3>
@@ -454,12 +503,17 @@ function App() {
               Pages. The converter and background remover keep files on your device. The app has no
               analytics.
             </p>
-            <h3>Quick Share is optional</h3>
+            <h3>Voice rooms use random nicknames</h3>
             <p>
-              Creating a link or requesting files uses PeerJS Cloud and Google STUN to connect browsers.
-              They can see network details such as your IP address. Your peer may see it too. Files travel
-              directly between browsers over an encrypted connection. No cloud copies are created by
-              RetroUtils.
+              The host receives each voice and mixes the room audio in their browser. RetroUtils doesn’t
+              record or store conversations. Other people can recognize your voice or record what they
+              hear. The host and guests can see each other’s network addresses. Only join rooms you trust.
+            </p>
+            <h3>Private links and connections</h3>
+            <p>
+              Quick Share and Voice Room use PeerJS Cloud and Google STUN to connect browsers. They can
+              see network details such as your IP address. Your peer may see it too. Files travel directly
+              between browsers over an encrypted connection. No cloud copies are created by RetroUtils.
             </p>
             <p>
               Share links privately and check the code with your peer. Quick Share sends original files,

@@ -1,4 +1,5 @@
 import type { Peer, DataConnection } from 'peerjs'
+import { peerOptions } from './peer'
 import { challenge, makeSecret, openChannel, roomId } from './channel'
 import { Inbox, blockSize, isMedia, packetSize, totalSize } from './media'
 
@@ -89,14 +90,7 @@ export class ShareSession {
     try {
       const [room, { Peer }] = await Promise.all([roomId(this.secret), import('peerjs')])
       if (this.ended) return
-      // An explicit STUN-only config replaces the library's default TURN relays.
-      const peer = new Peer(this.files ? room : 'guest-' + makeSecret(), {
-        host: '0.peerjs.com',
-        secure: true,
-        port: 443,
-        debug: 0,
-        config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] },
-      })
+      const peer = new Peer(this.files ? room : 'guest-' + makeSecret(), peerOptions)
       this.peer = peer
       peer.on('error', (err) => {
         if (!this.paired) this.fail(err.type === 'peer-unavailable' ? unavailable : network)

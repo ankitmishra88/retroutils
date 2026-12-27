@@ -1,0 +1,512 @@
+.voice-entry {
+  width: min(720px, calc(100% - 32px));
+}
+.room-landing {
+  padding: 38px 20px;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  text-align: center;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--tint) 30%, var(--surface)),
+    var(--surface)
+  );
+  position: relative;
+}
+.room-landing h2 {
+  font-size: 25px;
+  margin: 3px 0 10px;
+}
+.room-copy,
+.room-invite p {
+  font-size: 15px;
+  color: var(--second);
+  max-width: 420px;
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+.voice-foot,
+.room-error,
+.room-feedback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 13px;
+  color: var(--second);
+  gap: 8px;
+}
+.voice-foot {
+  margin-top: 20px;
+}
+.voice-foot svg {
+  color: var(--good);
+}
+.room-privacy {
+  color: var(--muted);
+  font-size: 13px;
+  max-width: 475px;
+  text-align: center;
+  margin: 16px auto 0;
+  text-wrap: pretty;
+  line-height: 1.6;
+}
+.room-error {
+  margin-top: 17px;
+  background: var(--base);
+  border-radius: 10px;
+  color: var(--bad);
+  padding: 12px;
+  max-width: 410px;
+}
+.room-error svg {
+  flex-shrink: 0;
+}
+.voice-live {
+  padding: clamp(20px, 4.6vh, 48px) 0 28px;
+  max-width: 810px;
+}
+.voice-stage {
+  border-radius: 24px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shade);
+  animation: arrive 0.23s ease-out;
+}
+.voice-bar,
+.voice-title,
+.room-dock,
+.room-controls,
+.room-self,
+.voice-label,
+.voice-label h2,
+.speaker-name,
+.listener,
+.listener-strip,
+.voice-people > div,
+.on-air {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.voice-bar,
+.room-dock {
+  justify-content: space-between;
+  gap: 8px;
+  padding: 20px 26px;
+}
+.voice-bar {
+  border-bottom: 1px solid var(--border);
+}
+.voice-title {
+  flex-direction: row-reverse;
+  gap: 13px;
+}
+.voice-title h1 {
+  font-size: 24px;
+  letter-spacing: -0.045em;
+  word-spacing: 0;
+}
+.on-air {
+  font-size: 11px;
+  text-transform: uppercase;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  gap: 5px;
+  background: color-mix(in srgb, var(--good) 9%, var(--surface));
+  color: var(--good);
+  padding: 5px 9px;
+  border-radius: 50px;
+}
+.room-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-height: 40px;
+  min-width: 40px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-weight: 600;
+  font-size: 13px;
+  gap: 7px;
+  padding: 0 12px;
+  color: var(--second);
+}
+.room-action:hover,
+.room-action.locked {
+  background: var(--tint);
+  color: var(--accent);
+}
+.room-action.exit-room {
+  background: color-mix(in srgb, var(--bad) 6%, var(--surface));
+  color: var(--bad);
+  border-color: transparent;
+}
+.room-action.exit-room:hover {
+  border-color: var(--bad);
+}
+.voice-stage .primary {
+  font-size: 14px;
+  min-height: 42px;
+  gap: 7px;
+  padding: 0 17px;
+}
+.room-notice {
+  text-align: center;
+  font-size: 13px;
+  color: var(--accent);
+  background: var(--tint);
+  padding: 8px;
+}
+.voice-section {
+  padding: 23px 28px 0;
+}
+.voice-label {
+  gap: 8px;
+}
+.voice-label h2 {
+  font-size: 16px;
+  letter-spacing: -0.025em;
+  gap: 7px;
+}
+.voice-label svg {
+  color: var(--accent);
+}
+.voice-label span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--second);
+  font-variant-numeric: tabular-nums;
+  background: var(--base);
+  border-radius: 7px;
+  padding: 2px 7px;
+}
+.seat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  row-gap: clamp(16px, 3vh, 34px);
+  padding: 24px 0 28px;
+  border-bottom: 1px solid var(--border);
+}
+.voice-seat {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex-direction: column;
+  color: var(--second);
+  font-size: 13px;
+  min-width: 0;
+  font-weight: 550;
+}
+.voice-seat:disabled {
+  opacity: 1;
+}
+.seat-circle {
+  height: clamp(64px, 9.6vh, 94px);
+  aspect-ratio: 1;
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  transition:
+    background 0.2s,
+    transform 0.2s,
+    box-shadow 0.2s;
+}
+.empty-seat .seat-circle {
+  border: 2px dashed var(--dash);
+  background: color-mix(in srgb, var(--tint) 46%, var(--surface));
+  color: var(--accent);
+}
+.empty-seat:enabled:hover .seat-circle,
+.empty-seat:enabled:focus-visible .seat-circle {
+  background: var(--tint);
+  border-color: var(--accent);
+  transform: translateY(-3px);
+}
+.voice-avatar {
+  display: inline-grid;
+  place-items: center;
+  background: var(--avatar-bg);
+  color: var(--avatar-ink);
+  height: 35px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.voice-avatar.purple {
+  --avatar-bg: #e4d8ff;
+  --avatar-ink: #7953dd;
+}
+.voice-avatar.mint {
+  --avatar-bg: #c7f5e9;
+  --avatar-ink: #23ae94;
+}
+.voice-avatar.peach {
+  --avatar-bg: #ffe0cd;
+  --avatar-ink: #ee8649;
+}
+.voice-avatar.pink {
+  --avatar-bg: #ffd4ea;
+  --avatar-ink: #dc60a5;
+}
+.voice-avatar.blue {
+  --avatar-bg: #cee4ff;
+  --avatar-ink: #417bd9;
+}
+.voice-avatar.lemon {
+  --avatar-bg: #ffefc7;
+  --avatar-ink: #eca32e;
+}
+.voice-avatar svg {
+  width: 73%;
+  height: 73%;
+}
+.seat-circle .voice-avatar {
+  height: 100%;
+  width: 100%;
+}
+.mic-badge {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  background: #12805e;
+  color: white;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+}
+.mic-badge.silent {
+  background: #676278;
+}
+.speaker-name {
+  gap: 5px;
+  font-weight: 650;
+  color: var(--ink);
+  justify-content: center;
+  line-height: 1.45;
+  text-align: center;
+}
+.speaker-name svg,
+.listener > svg {
+  color: #d38500;
+  flex-shrink: 0;
+}
+.speaking .seat-circle {
+  outline: 3px solid var(--good);
+  outline-offset: 2px;
+  animation: voice-pulse 1.2s ease-in-out infinite;
+}
+@keyframes voice-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--good) 21%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 10px color-mix(in srgb, var(--good) 14%, transparent);
+  }
+}
+.listener-strip {
+  gap: 10px 16px;
+  min-height: 36px;
+  margin-top: 13px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.listener {
+  font-weight: 550;
+  gap: 7px;
+}
+.room-feedback {
+  margin: 19px auto 14px;
+  padding-inline: 14px;
+  flex-wrap: wrap;
+}
+.room-dock {
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--tint) 30%, var(--surface));
+  border-radius: 0 0 24px 24px;
+}
+.room-self {
+  font-size: 14px;
+  line-height: 1.4;
+}
+.room-self span:not(.voice-avatar),
+.voice-people small {
+  color: var(--second);
+  display: block;
+  font-size: 12px;
+  font-weight: 450;
+}
+.room-self .voice-avatar {
+  height: 43px;
+}
+.voice-stage .mic-live {
+  background: #147558;
+  border-color: #147558;
+  box-shadow: 0 3px 9px #157b5620;
+}
+.room-invite {
+  display: flex;
+  align-items: center;
+  text-align: center;
+  flex-direction: column;
+  gap: 16px;
+}
+.room-invite svg[role='img'] {
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--border);
+}
+.room-invite input {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--base);
+  padding: 13px;
+  font-size: 14px;
+  width: 100%;
+  text-overflow: ellipsis;
+}
+.voice-people > div {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+  font-weight: 600;
+  font-size: 14px;
+}
+.voice-people button {
+  margin-left: auto;
+}
+@media (max-width: 690px) {
+  .voice-live {
+    padding: 17px 0 26px;
+  }
+  .voice-title h1 {
+    font-size: 20px;
+  }
+  .voice-title .on-air {
+    font-size: 0;
+    gap: 0;
+    padding: 6px;
+  }
+  .voice-title {
+    gap: 6px;
+  }
+  .voice-bar,
+  .room-dock {
+    padding: 15px;
+  }
+  .voice-bar > div {
+    gap: 6px;
+  }
+  .voice-bar .room-action,
+  .voice-bar .primary {
+    min-height: 36px;
+    padding: 0 9px;
+    min-width: 36px;
+    font-size: 12px;
+    gap: 5px;
+  }
+  .voice-section {
+    padding: 18px 13px 0;
+  }
+  .voice-seat {
+    gap: 9px;
+    font-size: 12px;
+  }
+  .seat-circle {
+    height: clamp(49px, 14vw, 74px);
+  }
+  .seat-grid {
+    padding: 18px 0;
+    row-gap: 20px;
+  }
+  .mic-badge {
+    width: 22px;
+    height: 22px;
+  }
+  .room-dock {
+    flex-direction: column;
+    gap: 13px;
+  }
+  .room-self .voice-avatar {
+    height: 28px;
+  }
+  .room-self {
+    font-size: 13px;
+    gap: 6px;
+  }
+  .room-self span:not(.voice-avatar) {
+    display: inline;
+    margin-left: 6px;
+  }
+  .room-controls {
+    gap: 7px;
+  }
+  .room-controls .primary,
+  .room-controls .room-action {
+    padding: 0 11px;
+    min-height: 42px;
+    font-size: 13px;
+  }
+  .room-feedback {
+    font-size: 12px;
+    margin: 15px auto;
+  }
+  .room-landing {
+    padding: 28px 16px;
+  }
+  .room-landing h2 {
+    font-size: 21px;
+  }
+  .room-copy,
+  .room-invite p {
+    font-size: 14px;
+  }
+  .listener-strip {
+    margin-top: 10px;
+  }
+  .speaker-name {
+    font-size: 11px;
+  }
+}
+@media (max-width: 430px) {
+  .voice-live .exit-room span,
+  .voice-title .on-air {
+    display: none;
+  }
+  .voice-bar,
+  .room-dock {
+    padding: 14px 10px;
+  }
+  .voice-bar .invite-people svg {
+    display: none;
+  }
+  .voice-title h1 {
+    font-size: 18px;
+  }
+  .voice-stage {
+    border-radius: 18px;
+  }
+  .room-dock {
+    border-radius: 0 0 18px 18px;
+  }
+  .room-controls {
+    gap: 5px;
+  }
+  .room-controls .primary,
+  .room-controls .room-action {
+    padding: 0 8px;
+    gap: 5px;
+  }
+  .room-controls .primary svg {
+    display: none;
+  }
+  .voice-foot {
+    font-size: 12px;
+  }
+}

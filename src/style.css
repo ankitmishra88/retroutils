@@ -1161,12 +1161,12 @@ dialog.wide {
 .tool-switch .short-label {
   display: none;
 }
-@media (max-width: 1120px) {
+@media (max-width: 1191px) {
   .nav-link:first-child {
     display: none;
   }
 }
-@media (max-width: 930px) {
+@media (max-width: 1030px) {
   .nav-link span,
   .nav-line {
     display: none;
@@ -1181,7 +1181,7 @@ dialog.wide {
     padding: 7px 9px;
   }
 }
-@media (max-width: 785px) {
+@media (max-width: 884px) {
   .tool-switch .full-label {
     display: none;
   }
@@ -1189,7 +1189,7 @@ dialog.wide {
     display: inline;
   }
 }
-@media (max-width: 738px) {
+@media (max-width: 811px) {
   .tool-switch svg {
     display: none;
   }
@@ -1203,7 +1203,7 @@ dialog.wide {
     font-size: clamp(11px, 3.2vw, 13px);
   }
 }
-@media (min-width: 436px) and (max-width: 690px) {
+@media (min-width: 475px) and (max-width: 690px) {
   .tool-switch svg {
     display: block;
   }

@@ -1,0 +1,183 @@
+import type { DataConnection } from 'peerjs'
+import { challenge, openChannel } from '../share/channel'
+import { directRTC } from '../share/peer'
+import type { Roster } from './stage'
+
+export type Control =
+  | { type: 'join' }
+  | { type: 'roster'; roster: Roster; me: number }
+  | { type: 'active'; ids: number[] }
+  | { type: 'take'; seat: number }
+  | { type: 'busy' }
+  | { type: 'stand' }
+  | { type: 'mute'; muted: boolean }
+  | { type: 'closed'; reason: 'locked' | 'removed' | 'ended' }
+
+type Packet =
+  Control | { type: 'description'; sdp: string } | { type: 'candidate'; ice: RTCIceCandidateInit }
+
+interface Handlers {
+  message: (event: Control) => void
+  audio: (track: MediaStreamTrack) => void
+  ready: () => void
+  left: () => void
+}
+
+const encoder = new TextEncoder()
+const decoder = new TextDecoder('utf-8', { fatal: true })
+
+// The data channel authenticates the invitation and carries the audio
+// negotiation, including DTLS fingerprints. Audio uses native WebRTC RTP.
+export class VoiceLink {
+  private nonce = challenge()
+  private channel?: Awaited<ReturnType<typeof openChannel>>
+  private pc?: RTCPeerConnection
+  private sender?: RTCRtpSender
+  private candidates: RTCIceCandidateInit[] = []
+  private incoming = Promise.resolve()
+  private outgoing = Promise.resolve()
+  private pendingIn = 0
+  private pendingOut = 0
+  private done = false
+  private closing = false
+  private ready = false
+  private timer?: number
+
+  constructor(
+    private conn: DataConnection,
+    private host: boolean,
+    secret: string,
+    private handlers: Handlers,
+  ) {
+    this.timer = window.setTimeout(this.close, 30_000)
+    conn.on('close', this.close)
+    conn.on('error', this.close)
+    conn.on('open', () => {
+      if (!this.done) conn.send(this.nonce.buffer)
+    })
+    conn.on('data', (data) => {
+      if (this.done || this.closing) return
+      if (!(data instanceof ArrayBuffer) || data.byteLength > 65536 || ++this.pendingIn > 64)
+        return this.close()
+      this.incoming = this.incoming
+        .then(async () => {
+          this.pendingIn--
+          if (this.done || this.closing) return
+          if (!this.channel) {
+            this.channel = await openChannel(secret, this.host, this.nonce, data, 'voice')
+            if (!this.host) this.send({ type: 'join' })
+            return
+          }
+          const event: Packet = JSON.parse(decoder.decode(await this.channel.unseal(data)))
+          if (!this.done && !this.closing) await this.receive(event)
+        })
+        .catch(this.close)
+    })
+  }
+
+  send(packet: Packet) {
+    if (this.done || this.closing || !this.channel) return
+    if (++this.pendingOut > 64) return this.close()
+    this.outgoing = this.outgoing
+      .then(async () => {
+        this.pendingOut--
+        if (this.done) return
+        const bytes = await this.channel!.seal(encoder.encode(JSON.stringify(packet)))
+        if (this.done) return
+        if (
+          !this.conn.open ||
+          bytes.byteLength > 65536 ||
+          this.conn.dataChannel.bufferedAmount > 1024 * 1024
+        )
+          return this.close()
+        this.conn.send(bytes)
+      })
+      .catch(this.close)
+  }
+
+  private setupAudio() {
+    const pc = new RTCPeerConnection(directRTC)
+    this.pc = pc
+    pc.onicecandidate = ({ candidate }) => {
+      if (candidate) this.send({ type: 'candidate', ice: candidate.toJSON() })
+    }
+    pc.ontrack = ({ track }) => {
+      if (track.kind !== 'audio') return this.close()
+      if (!this.done) this.handlers.audio(track)
+    }
+    pc.onconnectionstatechange = () => {
+      if (this.done) return
+      switch (pc.connectionState) {
+        case 'connected':
+          clearTimeout(this.timer)
+          if (!this.ready) {
+            this.ready = true
+            this.handlers.ready()
+          }
+          break
+        case 'disconnected':
+          clearTimeout(this.timer)
+          this.timer = window.setTimeout(this.close, 12_000)
+          break
+        case 'failed':
+        case 'closed':
+          this.close()
+      }
+    }
+    return pc
+  }
+
+  async offer(mix: MediaStreamTrack) {
+    if (this.done || this.pc || !this.host) return this.close()
+    const pc = this.setupAudio()
+    pc.addTransceiver(mix, { direction: 'sendrecv' })
+    await pc.setLocalDescription(await pc.createOffer())
+    this.send({ type: 'description', sdp: pc.localDescription!.sdp })
+  }
+
+  private async receive(packet: Packet) {
+    if (packet.type === 'candidate') {
+      if (!packet.ice || this.candidates.length >= 80) throw Error()
+      if (!this.pc?.remoteDescription) this.candidates.push(packet.ice)
+      else await this.pc.addIceCandidate(packet.ice)
+    } else if (packet.type === 'description') {
+      if (typeof packet.sdp !== 'string' || this.pc?.remoteDescription || (this.host && !this.pc))
+        throw Error()
+      const pc = this.pc ?? this.setupAudio()
+      await pc.setRemoteDescription({ type: this.host ? 'answer' : 'offer', sdp: packet.sdp })
+      if (this.done) return
+      const streams = pc.getTransceivers()
+      if (streams.length !== 1 || streams[0].receiver.track.kind !== 'audio') throw Error()
+      if (!this.host) {
+        streams[0].direction = 'sendrecv'
+        this.sender = streams[0].sender
+        await pc.setLocalDescription(await pc.createAnswer())
+        this.send({ type: 'description', sdp: pc.localDescription!.sdp })
+      }
+      for (const ice of this.candidates) await pc.addIceCandidate(ice)
+      this.candidates = []
+    } else this.handlers.message(packet)
+  }
+
+  async microphone(track: MediaStreamTrack | null) {
+    if (!this.sender || this.done) throw Error()
+    await this.sender.replaceTrack(track)
+  }
+
+  reject(reason: 'locked' | 'removed' | 'ended') {
+    this.send({ type: 'closed', reason })
+    this.closing = true
+    void this.outgoing.then(() => {
+      window.setTimeout(this.close, 250)
+    })
+  }
+
+  close = () => {
+    if (this.done) return
+    this.done = true
+    clearTimeout(this.timer)
+    this.pc?.close()
+    this.conn.close()
+    this.handlers.left()
+  }
+}

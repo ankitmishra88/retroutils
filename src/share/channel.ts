@@ -19,6 +19,7 @@ export async function openChannel(
   sender: boolean,
   local: Uint8Array,
   remote: ArrayBuffer,
+  purpose: 'share' | 'voice' = 'share',
 ) {
   if (!validSecret(secret) || remote.byteLength !== 16 || local.length !== 16) throw Error()
   const salt = new Uint8Array(32)
@@ -31,7 +32,10 @@ export async function openChannel(
         name: 'HKDF',
         hash: 'SHA-256',
         salt,
-        info: encoder.encode('RetroUtils/v1/' + (fromSender ? 'send' : 'receive')),
+        info: encoder.encode(
+          (purpose === 'voice' ? 'RetroUtils/voice/v1/' : 'RetroUtils/v1/') +
+            (fromSender ? 'send' : 'receive'),
+        ),
       },
       seed,
       { name: 'AES-GCM', length: 256 },

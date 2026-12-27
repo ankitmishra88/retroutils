@@ -24,6 +24,27 @@ const QuickShare = lazy(() => import('./QuickShare'))
 const VoiceRoom = lazy(() => import('./VoiceRoom'))
 const liveRoute = () => (/^#(?:share|room)(?:=|$)/.test(location.hash) ? location.hash : '')
 
+function SecureConnection({ room }: { room: boolean }) {
+  // Changing only the protocol keeps the private invite in the URL fragment.
+  const secure = new URL(location.href)
+  secure.protocol = 'https:'
+  return (
+    <main className="text-center">
+      <div className="intro">
+        <h1>{room ? 'Voice Room' : 'Quick Share'}</h1>
+        <p role="alert">
+          {room
+            ? 'Your browser blocks microphone access on this HTTP page.'
+            : 'Quick Share needs HTTPS to encrypt your files.'}
+        </p>
+      </div>
+      <a className="primary" href={secure.href}>
+        <ShieldCheck size={18} /> Open securely with HTTPS
+      </a>
+    </main>
+  )
+}
+
 const popular: [Format, Format][] = [
   ['heic', 'jpg'],
   ['png', 'jpg'],
@@ -248,7 +269,9 @@ function App() {
       </div>
       {route ? (
         <Suspense fallback={<main role="status">Opening {room ? 'Voice Room' : 'Quick Share'}…</main>}>
-          {room ? (
+          {!window.isSecureContext && location.protocol === 'http:' ? (
+            <SecureConnection room={room} />
+          ) : room ? (
             <VoiceRoom
               key={route}
               invite={route === '#room' ? undefined : route.slice(6)}

@@ -242,7 +242,7 @@ export default function QuickShare({ invite, newShare }: { invite?: string; newS
             {invalid
               ? 'Ask the sender for the complete link, including everything after #share=.'
               : !enabled
-                ? 'Open this page over HTTPS in a browser that supports WebRTC.'
+                ? 'Quick Share needs a browser with WebRTC and Web Crypto.'
                 : state?.step === 'error' && state.message}
           </p>
           {(receiver || enabled) && (

@@ -393,7 +393,7 @@ export default function VoiceRoom({ invite, reset }: { invite?: string; reset: (
     recipient && !validSecret(invite)
       ? 'This invite is incomplete. Ask the host for the full room link.'
       : !crypto.subtle || typeof RTCPeerConnection === 'undefined' || typeof AudioContext === 'undefined'
-        ? 'Voice chat needs a browser with WebRTC, Web Audio and HTTPS.'
+        ? 'Voice Room needs WebRTC, Web Audio and Web Crypto. Try a current version of Chrome, Firefox or Safari.'
         : ''
   function clear() {
     active.current?.stop()

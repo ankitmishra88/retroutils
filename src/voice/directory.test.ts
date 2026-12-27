@@ -4,6 +4,13 @@ import { chatText, ChatLimit, messageLimit } from './chat'
 
 const room = { type: 'room', title: 'Listening lounge', time: 1000, started: 700, people: 2, speaking: 1 }
 
+it('limits room names to 20 characters and rejects invisible titles', () => {
+  expect(titleLimit).toBe(20)
+  expect(roomTitle('x'.repeat(21))).toBe('x'.repeat(20))
+  expect(roomTitle('a'.repeat(19) + '🎤')).toBe('a'.repeat(19))
+  expect(roomTitle('  \u200B\u202E   ')).toBe('')
+})
+
 it('only restores the listing identity that matches the shared invite', () => {
   const status = () => {}
   const room = new PublicRoom(status)

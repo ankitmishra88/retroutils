@@ -7,6 +7,7 @@ import { ChatLimit, chatText, type ChatMessage } from './chat'
 import { PublicRoom, roomTitle, type Status } from './directory'
 import { nickname, readRoster, Stage, validSeat, type Roster } from './stage'
 import { memberNumber, readProfile, roomToken, type Device, type Profile } from './profile'
+import { reserveRoom } from './roomSlot'
 
 export interface RoomView extends Roster {
   me?: number
@@ -145,28 +146,23 @@ export class RoomSession {
     this.patch({ listening: !this.view.listening })
   }
 
-  // Catch a second tab before attempting a connection to our own browser.
-  // The moderator also checks for duplicates if tab locks aren't available.
-  private reserveTab() {
-    if (!navigator.locks) return true
-    return new Promise<boolean>((resolve) => {
-      void navigator.locks
-        .request('retroutils-' + this.room, { ifAvailable: true }, (lock) => {
-          if (!lock || this.ended) return resolve(false)
-          resolve(true)
-          return new Promise<void>((release) => {
-            this.releaseTab = release
-          })
-        })
-        .catch(() => resolve(true))
-    })
-  }
-
   async start() {
     this.deadline = window.setTimeout(() => this.fail(pairingError), 18000)
     try {
+      const release = await reserveRoom()
+      if (this.ended) return release?.()
+      if (!release)
+        return this.fail(
+          'This profile already has an active room. Leave it in the other tab or window first.',
+        )
+      this.releaseTab = release
+    } catch {
+      return this.fail(
+        'Could not check for another active room. Allow site access in this browser and try again.',
+      )
+    }
+    try {
       this.room = await roomId('voice/v2/' + this.secret)
-      if (!(await this.reserveTab())) return this.fail(rejected.duplicate)
       this.token = await roomToken(this.device.id, this.secret)
       if (this.host) this.stage.join(await memberNumber(this.token))
       if (this.ended) return
@@ -695,6 +691,14 @@ export class RoomSession {
       this.me.muted = muted
       this.publish()
     } else this.links.get(this.leader)?.send({ type: 'mute', muted })
+  }
+  rename(value: string) {
+    if (this.ended || !this.host || !this.me) return false
+    const title = roomTitle(value)
+    if (!title || title === this.view.title) return false
+    this.patch({ title })
+    this.publish()
+    return true
   }
   lock() {
     if (!this.host) return

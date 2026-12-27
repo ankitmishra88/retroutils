@@ -481,7 +481,8 @@ function App() {
             </p>
             <p>
               Public rooms appear on the homepage. Enable Private room before creating one to keep it
-              unlisted. Anyone with the invite link or QR code can join an unlocked room.
+              unlisted. Anyone with the invite link or QR code can join an unlocked room. You can be in
+              one room at a time across tabs. Leave your current room before joining another.
             </p>
             <h3>2. Sit down to speak</h3>
             <p>
@@ -495,6 +496,10 @@ function App() {
               hear.
             </p>
             <h3>3. Keep the room open</h3>
+            <p>
+              The current host can select the pencil beside the room name to change it. The invitation
+              link stays the same.
+            </p>
             <p>
               Each speaker sends audio directly to the other participants. If the host leaves, the next
               person takes over. The last person leaving or the host choosing End room closes the room.

@@ -11,14 +11,16 @@ const topic =
   (globalThis.location?.pathname ?? '/')
 const lifetime = 90_000
 const pulse = 30_000
-export const titleLimit = 48
+export const titleLimit = 20
 export function roomTitle(text: unknown) {
-  return typeof text === 'string'
-    ? text
-        .replace(/[\p{Cc}\p{Bidi_Control}]/gu, ' ')
-        .trim()
-        .slice(0, titleLimit)
-    : ''
+  if (typeof text !== 'string') return ''
+  const title = text
+    .replace(/[\p{Cc}\p{Bidi_Control}]/gu, ' ')
+    .trim()
+    .slice(0, titleLimit)
+    .replace(/[\uD800-\uDBFF]$/, '')
+    .trimEnd()
+  return /[^\p{Cf}\s]/u.test(title) ? title : ''
 }
 export interface Listing {
   invite: string
@@ -294,7 +296,12 @@ export class PublicRoom {
     if (this.pending === undefined) this.pending = window.setTimeout(this.announce, delay)
   }
   update(details: Details) {
-    if (this.details?.people === details.people && this.details.speaking === details.speaking) return
+    if (
+      this.details?.title === details.title &&
+      this.details.people === details.people &&
+      this.details.speaking === details.speaking
+    )
+      return
     this.details = details
     if (this.feed) return this.schedule(350)
     this.status('connecting')

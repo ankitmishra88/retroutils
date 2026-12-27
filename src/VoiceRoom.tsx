@@ -17,6 +17,7 @@ import {
   LogOut,
   Mic,
   MicOff,
+  Pencil,
   Plus,
   Radio,
   ShieldCheck,
@@ -31,6 +32,7 @@ import { Dialog } from './Dialog'
 import { validSecret } from './share/channel'
 import { RoomSession, type RoomView } from './voice/session'
 import { nickname, seats } from './voice/stage'
+import { roomTitle, titleLimit } from './voice/directory'
 import Lobby from './Lobby'
 import { Avatar } from './Avatar'
 import { ProfileButton } from './RoomProfile'
@@ -86,7 +88,71 @@ function Invite({ link, close, privateRoom }: { link: string; close: () => void;
   )
 }
 
-type Modal = 'invite' | 'people' | 'end' | 'leave'
+function RenameRoom({
+  view,
+  session,
+  close,
+}: {
+  view: RoomView
+  session: RoomSession
+  close: () => void
+}) {
+  const [draft, setDraft] = useState(view.title)
+  const input = useRef<HTMLInputElement>(null)
+  const title = roomTitle(draft)
+  useEffect(() => {
+    input.current?.focus()
+    input.current?.select()
+  }, [])
+  return (
+    <Dialog title="Rename room" close={close}>
+      <form
+        className="rename-room"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (session.rename(draft)) close()
+        }}
+      >
+        <label htmlFor="rename-title" className="title-field">
+          Room name{' '}
+          <span aria-hidden="true">
+            {draft.length} / {titleLimit}
+          </span>
+        </label>
+        <input
+          id="rename-title"
+          type="text"
+          ref={input}
+          dir="auto"
+          required
+          maxLength={titleLimit}
+          autoComplete="off"
+          aria-describedby="rename-note"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <p className="lobby-hint" id="rename-note">
+          {view.privateRoom
+            ? 'Only people in the room will see the name.'
+            : view.locked
+              ? 'The name will appear on the homepage when you unlock the room.'
+              : 'Anyone browsing public rooms can see this name.'}{' '}
+          The invitation link stays the same.
+        </p>
+        <div className="flex justify-end gap-2">
+          <button type="button" className="room-action" onClick={close}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={!title || title === view.title}>
+            Save name
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+type Modal = 'invite' | 'people' | 'end' | 'leave' | 'rename'
 function LiveRoom({
   view,
   session,
@@ -99,6 +165,10 @@ function LiveRoom({
   leave: (end?: boolean) => void
 }) {
   const [modal, setModal] = useState<Modal>()
+  useEffect(() => {
+    // On phones the lobby's create button is below the first screen.
+    window.scrollTo({ top: 0 })
+  }, [])
   const { members, me, locked, requesting } = view
   const [chatOpen, setChatOpen] = useState(() => matchMedia('(min-width: 1010px)').matches)
   const [read, setRead] = useState(0)
@@ -134,9 +204,22 @@ function LiveRoom({
                 <Radio size={15} />
                 Live
               </span>
-              <h1 dir="auto">{view.title}</h1>
+              <h1 dir="auto" aria-live="polite" title={view.title}>
+                {view.title}
+              </h1>
+              {session.host && (
+                <button
+                  type="button"
+                  className="edit-room-name"
+                  aria-label="Rename room"
+                  title="Rename room"
+                  onClick={() => setModal('rename')}
+                >
+                  <Pencil size={16} />
+                </button>
+              )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <button
                 className="room-action"
                 aria-label="People in room"
@@ -403,6 +486,7 @@ function LiveRoom({
             ? 'The room stays open when the host leaves.'
             : 'The room closes when the last person leaves.'}
       </p>
+      {modal === 'rename' && session.host && <RenameRoom view={view} session={session} close={close} />}
       {modal === 'invite' && view.link && (
         <Invite link={view.link} close={close} privateRoom={view.privateRoom} />
       )}

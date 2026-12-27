@@ -528,10 +528,86 @@ test('a duplicate profile cannot take over an active session', async ({
     await request(guest, link)
     await connected(host, 2)
     await request(other, link)
-    await expect(other.getByRole('alert')).toContainText('already in the room')
+    await expect(other.getByRole('alert')).toContainText('already has an active room')
     await connected(host, 2)
     await connected(guest, 2)
   } finally {
     await other.close()
   }
 })
+
+test('one active room per device across public, private and invitation tabs', async ({
+  page: first,
+  receiver: host,
+}) => {
+  const other = await first.context().newPage()
+  const lobby = directory()
+  const route = signaling()
+  try {
+    for (const p of [first, other, host]) {
+      await route(p)
+      await lobby.watch(p)
+    }
+    const link = await create(host)
+    await request(first, link)
+    await connected(first, 2)
+    await other.goto('./')
+    await other.getByLabel('Room name').fill('Second room')
+    await action(other, 'Create room')
+    await expect(other.getByRole('alert')).toContainText('already has an active room')
+    await expect(other.getByRole('heading', { name: 'Second room' })).toHaveCount(0)
+    expect(lobby.frames.join('')).not.toContain('Second room')
+    await other.getByRole('switch').check()
+    await action(other, 'Create room')
+    await expect(other.getByRole('alert')).toContainText('already has an active room')
+    await connected(first, 2)
+    await exitRoom(first, 'Leave room')
+    await action(other, 'Create room')
+    await connected(other, 1)
+    await request(first, link)
+    await expect(first.getByRole('alert')).toContainText('already has an active room')
+    await connected(host, 1)
+    await other.close()
+    await action(first, 'Join room')
+    await connected(first, 2)
+    await exitRoom(host, 'End room')
+  } finally {
+    await other.close()
+  }
+})
+
+for (const fallback of [false, true]) {
+  test(
+    'simultaneous room starts allow only one tab' + (fallback ? ' without Web Locks' : ''),
+    async ({ page }) => {
+      const other = await page.context().newPage()
+      const route = signaling()
+      try {
+        for (const p of [page, other]) {
+          if (fallback)
+            await p.addInitScript(() => Object.defineProperty(navigator, 'locks', { value: undefined }))
+          await route(p)
+          if (p !== page) await directory().watch(p)
+          await p.goto('./')
+          await p.getByRole('switch').check()
+        }
+        await Promise.all([page, other].map((p) => action(p, 'Create room')))
+        const states = await Promise.all(
+          [page, other].map(async (p) => {
+            const result = p.locator('.voice-stage, .lobby-error')
+            await expect(result).toBeVisible()
+            return p.locator('.voice-stage').isVisible()
+          }),
+        )
+        expect(states.filter(Boolean)).toHaveLength(1)
+        const [winner, blocked] = states[0] ? [page, other] : [other, page]
+        await expect(blocked.getByRole('alert')).toContainText('already has an active room')
+        await exitRoom(winner, 'End room')
+        await action(blocked, 'Create room')
+        await connected(blocked, 1)
+      } finally {
+        await other.close()
+      }
+    },
+  )
+}

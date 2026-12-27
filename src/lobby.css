@@ -106,6 +106,7 @@
   color: var(--muted);
 }
 .lobby-create input[type='text'],
+.rename-room input,
 .room-chat input {
   width: 100%;
   min-width: 0;
@@ -197,6 +198,7 @@
   flex-wrap: wrap;
 }
 .room-list h3 {
+  font-size: 16px;
   line-height: 1.32;
 }
 .room-list .join-public {
@@ -250,11 +252,42 @@
   min-width: 0;
   margin-right: auto;
 }
+.voice-title .on-air {
+  order: 1;
+}
+.edit-room-name {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--tint);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.edit-room-name:hover {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.rename-room .title-field {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.rename-room input {
+  font-size: 16px;
+}
+.rename-room .lobby-hint {
+  margin: 12px 0 21px;
+}
+.rename-room .primary {
+  min-height: 42px;
+  font-size: 14px;
+  padding: 0 16px;
+}
 .voice-title h1 {
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .on-air {
   flex-shrink: 0;
@@ -399,6 +432,14 @@
     height: clamp(320px, 65dvh, 530px);
   }
 }
+@media (min-width: 691px) and (max-width: 835px) {
+  .voice-bar {
+    padding-inline: 18px;
+  }
+  .voice-title h1 {
+    font-size: 16px;
+  }
+}
 @media (max-width: 835px) {
   .lobby-grid {
     grid-template-columns: minmax(0, 1fr) 304px;
@@ -480,6 +521,9 @@
     gap: 9px;
     padding: 15px 0;
   }
+  .room-list h3 {
+    font-size: 14px;
+  }
   .room-list p {
     font-size: 12px;
     gap: 4px;
@@ -517,10 +561,7 @@
   }
   .voice-bar .voice-title .on-air {
     display: flex;
-  }
-  .voice-title h1 {
-    overflow-wrap: anywhere;
-    white-space: normal;
+    order: -1;
   }
 }
 @media (max-width: 394px) {

@@ -35,6 +35,10 @@ export default function Lobby({ profileButton, busy, error, create, join }: Prop
   const feed = useRef<ReturnType<typeof browse>>(undefined)
   const timer = useRef<number>(undefined)
   const input = useRef<HTMLInputElement>(null)
+  const notice = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (error) notice.current?.scrollIntoView({ block: 'nearest' })
+  }, [error])
   useEffect(() => {
     const connection = browse(setRooms, (value) => {
       setStatus(value)
@@ -72,7 +76,7 @@ export default function Lobby({ profileButton, busy, error, create, join }: Prop
         {profileButton}
       </div>
       {error && (
-        <div className="room-error lobby-error" role="alert">
+        <div className="room-error lobby-error" role="alert" ref={notice}>
           <CircleAlert size={18} />
           {error}
         </div>
@@ -179,7 +183,10 @@ export default function Lobby({ profileButton, busy, error, create, join }: Prop
             }}
           >
             <label className="title-field" htmlFor="room-title">
-              Room name <span>Optional</span>
+              Room name{' '}
+              <span>
+                Optional · {name.length} / {titleLimit}
+              </span>
             </label>
             <input
               id="room-title"

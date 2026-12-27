@@ -2,6 +2,7 @@ import type { DataConnection } from 'peerjs'
 import { challenge, openChannel } from '../share/channel'
 import { directRTC } from '../share/peer'
 import type { Roster } from './stage'
+import type { Profile } from './profile'
 
 export interface RoomState {
   type: 'roster'
@@ -13,10 +14,12 @@ export interface RoomState {
   addresses: Record<number, string>
   meshKey: string
   listingKey?: number[]
+  recent?: number[]
 }
 export type Control =
   | RoomState
-  | { type: 'join'; version: 2 }
+  | { type: 'join'; version: 2; token?: string }
+  | { type: 'profile'; profile: Profile }
   | { type: 'sync' }
   | { type: 'left' }
   | { type: 'say'; text: string }
@@ -24,13 +27,14 @@ export type Control =
   | { type: 'busy' }
   | { type: 'stand' }
   | { type: 'mute'; muted: boolean }
-  | { type: 'closed'; reason: 'locked' | 'removed' | 'ended' }
+  | { type: 'closed'; reason: 'locked' | 'removed' | 'ended' | 'duplicate' }
 
 type Packet =
   Control | { type: 'description'; sdp: string } | { type: 'candidate'; ice: RTCIceCandidateInit }
 
 interface Handlers {
-  message: (event: Control) => void
+  token?: string
+  message: (event: Control) => void | Promise<void>
   audio: (track: MediaStreamTrack) => void
   ready: () => void
   left: () => void
@@ -78,7 +82,7 @@ export class VoiceLink {
           if (this.done || this.closing) return
           if (!this.channel) {
             this.channel = await openChannel(secret, this.offerer, this.nonce, data, 'voice')
-            if (!this.offerer) this.send({ type: 'join', version: 2 })
+            if (!this.offerer) this.send({ type: 'join', version: 2, token: handlers.token })
             return
           }
           const event: Packet = JSON.parse(decoder.decode(await this.channel.unseal(data)))
@@ -169,7 +173,7 @@ export class VoiceLink {
       }
       for (const ice of this.candidates) await pc.addIceCandidate(ice)
       this.candidates = []
-    } else this.handlers.message(packet)
+    } else await this.handlers.message(packet)
   }
 
   async microphone(track: MediaStreamTrack | null) {
@@ -177,7 +181,7 @@ export class VoiceLink {
     await this.sender.replaceTrack(track)
   }
 
-  depart(reason?: 'locked' | 'removed' | 'ended') {
+  depart(reason?: Extract<Control, { type: 'closed' }>['reason']) {
     this.send(reason ? { type: 'closed', reason } : { type: 'left' })
     this.closing = true
     void this.outgoing.then(() => {

@@ -32,33 +32,14 @@ import { validSecret } from './share/channel'
 import { RoomSession, type RoomView } from './voice/session'
 import { nickname, seats } from './voice/stage'
 import Lobby from './Lobby'
+import { Avatar } from './Avatar'
+import { ProfileButton } from './RoomProfile'
+import { loadDevice, profileKey } from './voice/profile'
+import type { ReactNode } from 'react'
 import RoomChat from './RoomChat'
 import './voice.css'
 import './lobby.css'
-
-const tones = ['purple', 'peach', 'mint', 'blue', 'pink', 'lemon']
-function Avatar({ id }: { id: number }) {
-  return (
-    <span aria-hidden="true" className={'voice-avatar ' + tones[id % tones.length]}>
-      <svg viewBox="0 0 16 16" shapeRendering="crispEdges">
-        <path
-          d={
-            [
-              'M2 2h2v1h2v2h4V3h2V2h2v11H2z',
-              'M3 4V1h3v3h4V1h3v3h1v9H2V4z',
-              'M2 6h1V3h3V2h4v1h3v3h1v7H2z',
-              'M1 6h2V4h4V2h2v2h4v2h2v4h-2v3H3v-3H1z',
-            ][id % 4]
-          }
-          fill="currentColor"
-        />
-        <path fill="white" d="M4 6h3v3H4zm5 0h3v3H9z" />
-        <path fill="#29204e" d="M5 7h2v2H5zm4 0h2v2H9zm-3 3h4v1H6z" />
-        <path fill="#ffb1b1" d="M3 10h2v1H3zm8 0h2v1h-2z" />
-      </svg>
-    </span>
-  )
-}
+import './profile.css'
 
 function Invite({ link, close, privateRoom }: { link: string; close: () => void; privateRoom: boolean }) {
   const [copied, setCopied] = useState<'done' | 'manual'>()
@@ -110,7 +91,9 @@ function LiveRoom({
   view,
   session,
   leave,
+  profileButton,
 }: {
+  profileButton: ReactNode
   view: RoomView
   session: RoomSession
   leave: (end?: boolean) => void
@@ -139,7 +122,8 @@ function LiveRoom({
   const close = () => setModal(undefined)
   const ending = modal === 'end' && session.host
   const end = ending ? 'End room' : 'Leave room'
-  const who = (id: number) => (id === me ? 'You' : nickname(id))
+  const name = (id: number) => view.profiles[id]?.name ?? nickname(id)
+  const who = (id: number) => (id === me ? 'You' : name(id))
   return (
     <main className={'voice-live' + (view.chat && chatOpen ? ' with-chat' : '')}>
       <div className="room-columns">
@@ -279,7 +263,7 @@ function LiveRoom({
                     aria-label={'Seat ' + (i + 1) + ', ' + who(person.id) + ', ' + status}
                   >
                     <div className="seat-circle">
-                      <Avatar id={person.id} />
+                      <Avatar id={person.id} profile={view.profiles[person.id]} />
                       <span className={'mic-badge ' + (person.muted ? 'silent' : '')} title={status}>
                         {person.muted ? (
                           <MicOff size={13} />
@@ -292,7 +276,7 @@ function LiveRoom({
                     </div>
                     <span className="speaker-name">
                       {person.id === host && <Crown size={14} aria-label="Host" />}
-                      {who(person.id)}
+                      <bdi title={who(person.id)}>{who(person.id)}</bdi>
                     </span>
                   </div>
                 )
@@ -309,8 +293,8 @@ function LiveRoom({
             <div className="listener-strip">
               {listeners.slice(0, 6).map((m) => (
                 <div className="listener" key={m.id}>
-                  <Avatar id={m.id} />
-                  {who(m.id)}
+                  <Avatar id={m.id} profile={view.profiles[m.id]} />
+                  <bdi title={who(m.id)}>{who(m.id)}</bdi>
                   {m.id === host && <Crown size={14} aria-label="Host" />}
                 </div>
               ))}
@@ -346,13 +330,7 @@ function LiveRoom({
             )}
           </div>
           <div className="room-dock">
-            <div className="room-self">
-              <Avatar id={self.id} />
-              <div>
-                <strong>{nickname(self.id)}</strong>
-                <span>{session.host ? 'Host' : 'Guest'} · You</span>
-              </div>
-            </div>
+            {profileButton}
             <div className="room-controls">
               <button
                 className="room-action"
@@ -420,7 +398,7 @@ function LiveRoom({
         {view.transferred
           ? session.host
             ? 'You’re now the host. You can leave without ending the room.'
-            : nickname(host) + ' is now the host.'
+            : name(host) + ' is now the host.'
           : members.length > 1
             ? 'The room stays open when the host leaves.'
             : 'The room closes when the last person leaves.'}
@@ -433,18 +411,20 @@ function LiveRoom({
           <div className="voice-people">
             {members.map((m) => (
               <div key={m.id}>
-                <Avatar id={m.id} />
+                <Avatar id={m.id} profile={view.profiles[m.id]} />
                 <span>
-                  {nickname(m.id)}
+                  <bdi>{name(m.id)}</bdi>
                   {m.id === me ? ' (you)' : ''}
                   <small>
                     {m.id === host ? 'Host · ' : ''}
                     {m.seat === null ? 'Listening' : 'Seat ' + (m.seat + 1)}
+                    {m.returning && ' · Returning'}
+                    {' · #' + m.id.toString(16).slice(-4).toUpperCase().padStart(4, '0')}
                   </small>
                 </span>
                 {session.host && m.id !== me && (
                   <button
-                    aria-label={'Remove ' + nickname(m.id)}
+                    aria-label={'Remove ' + name(m.id)}
                     className="small-button error-text"
                     onClick={() => session.remove(m.id)}
                   >
@@ -469,7 +449,7 @@ function LiveRoom({
               ? 'Everyone will be disconnected and this invite will stop working.'
               : session.host
                 ? members.length > 1
-                  ? nickname(members[1].id) + ' will become the host. Everyone else can keep talking.'
+                  ? name(members[1].id) + ' will become the host. Everyone else can keep talking.'
                   : 'You’re the last person here. Leaving will close the room.'
                 : 'Your microphone will disconnect. You can use the invitation to rejoin an open room.'}
           </p>
@@ -488,6 +468,7 @@ function LiveRoom({
 }
 
 export default function VoiceRoom({ invite, reset }: { invite?: string; reset: () => void }) {
+  const [device, setDevice] = useState(loadDevice)
   const active = useRef<RoomSession | null>(null)
   const [view, setView] = useState<RoomView>()
   const [busy, setBusy] = useState(false)
@@ -507,12 +488,21 @@ export default function VoiceRoom({ invite, reset }: { invite?: string; reset: (
     setError('')
   }
   useEffect(() => {
+    function sync(e: StorageEvent) {
+      if (e.key !== profileKey || !e.newValue) return
+      const next = loadDevice()
+      if (active.current && next.id !== device.id) return
+      setDevice(next)
+      active.current?.changeProfile(next.profile)
+    }
+    window.addEventListener('storage', sync)
     window.addEventListener('pagehide', clear)
     return () => {
+      window.removeEventListener('storage', sync)
       window.removeEventListener('pagehide', clear)
       active.current?.stop()
     }
-  }, [])
+  }, [device.id])
   function start(target = invite, options?: { title: string; privateRoom: boolean }) {
     if (active.current || problem) return
     if (recipient) history.replaceState(null, '', '#room')
@@ -521,6 +511,7 @@ export default function VoiceRoom({ invite, reset }: { invite?: string; reset: (
     try {
       const room = new RoomSession(
         target,
+        device,
         setView,
         (message) => {
           clear()
@@ -540,11 +531,25 @@ export default function VoiceRoom({ invite, reset }: { invite?: string; reset: (
     clear()
     reset()
   }
+  const self = view?.members.find((m) => m.id === view.me)
+  const profileButton = (
+    <ProfileButton
+      device={device}
+      disabled={busy && !self}
+      roleLabel={self ? (active.current?.host ? 'Host' : 'Guest') + ' · You' : undefined}
+      returning={self?.returning}
+      change={(next) => {
+        setDevice(next)
+        active.current?.changeProfile(next.profile)
+      }}
+    />
+  )
   if (active.current && view?.me !== undefined)
-    return <LiveRoom view={view} session={active.current} leave={leave} />
+    return <LiveRoom profileButton={profileButton} view={view} session={active.current} leave={leave} />
   if (!recipient && !problem)
     return (
       <Lobby
+        profileButton={profileButton}
         busy={busy}
         error={error}
         create={(title, privateRoom) => start(undefined, { title, privateRoom })}
@@ -560,7 +565,7 @@ export default function VoiceRoom({ invite, reset }: { invite?: string; reset: (
         <p>
           {recipient
             ? 'You’ve been invited to a voice room.'
-            : 'Listen, talk and chat with a random nickname.'}
+            : 'Listen, talk and chat with your room profile.'}
         </p>
       </div>
       <section className="panel room-landing">
@@ -577,6 +582,7 @@ export default function VoiceRoom({ invite, reset }: { invite?: string; reset: (
         <p className="room-copy">
           Your microphone stays off until you take a seat. Everyone in the room can read your messages.
         </p>
+        {!problem && profileButton}
         {(error || problem) && (
           <div className="room-error" role="alert">
             <CircleAlert size={18} />

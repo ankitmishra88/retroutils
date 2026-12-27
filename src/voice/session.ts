@@ -6,6 +6,7 @@ import { VoiceLink, type Control, type RoomState } from './link'
 import { ChatLimit, chatText, type ChatMessage } from './chat'
 import { PublicRoom, roomTitle, type Status } from './directory'
 import { nickname, readRoster, Stage, validSeat, type Roster } from './stage'
+import { memberNumber, readProfile, roomToken, type Device, type Profile } from './profile'
 
 export interface RoomView extends Roster {
   me?: number
@@ -23,11 +24,13 @@ export interface RoomView extends Roster {
   offline: boolean
   missing: number
   transferred: boolean
+  profiles: Record<number, Profile>
 }
 
 const routeError = 'Could not connect directly. Try another network or check that the room is still open.'
 const pairingError = 'Could not reach the pairing service. Check your connection and try again.'
 const rejected = {
+  duplicate: 'This profile is already in the room. Leave the other tab first or try again in a moment.',
   locked: 'The room is locked. Ask the host to unlock it and try again.',
   removed: 'The host removed you from this room.',
   ended: 'The host ended this room.',
@@ -49,6 +52,9 @@ export class RoomSession {
   // validate our own roster entry must survive that interruption.
   private personalAddress?: string
   private room = ''
+  private token = ''
+  private releaseTab?: () => void
+  private profile: Profile
   private meshKey = makeSecret()
   private addresses: Record<number, string> = {}
   private links = new Map<number, VoiceLink>()
@@ -78,20 +84,24 @@ export class RoomSession {
     offline: false,
     missing: 0,
     transferred: false,
+    profiles: {},
   }
   private readonly secret: string
   host: boolean
 
   constructor(
     invite: string | undefined,
+    private device: Device,
     private update: (view: RoomView) => void,
     private finish: (message: string) => void,
     options?: { title: string; privateRoom: boolean },
   ) {
+    this.profile = device.profile
     this.host = invite === undefined
     if (this.host) {
-      const me = this.stage.join()
-      this.view.title = roomTitle(options?.title) || nickname(me.id) + '’s room'
+      // Never publish a saved name as the default title on the public directory.
+      this.view.title =
+        roomTitle(options?.title) || nickname(crypto.getRandomValues(new Uint8Array(1))[0]) + ' Lounge'
       this.view.privateRoom = options?.privateRoom ?? false
       if (!this.view.privateRoom) this.publicRoom = new PublicRoom(this.listing)
     }
@@ -114,6 +124,14 @@ export class RoomSession {
   private patch(change: Partial<RoomView>) {
     if (this.ended) return
     this.view = { ...this.view, ...change }
+    if (change.members) {
+      const profiles: Record<number, Profile> = {}
+      for (const { id } of change.members) {
+        const profile = id === this.view.me ? this.profile : this.view.profiles[id]
+        if (profile) profiles[id] = profile
+      }
+      this.view.profiles = profiles
+    }
     this.update(this.view)
   }
 
@@ -127,10 +145,30 @@ export class RoomSession {
     this.patch({ listening: !this.view.listening })
   }
 
+  // Catch a second tab before attempting a connection to our own browser.
+  // The moderator also checks for duplicates if tab locks aren't available.
+  private reserveTab() {
+    if (!navigator.locks) return true
+    return new Promise<boolean>((resolve) => {
+      void navigator.locks
+        .request('retroutils-' + this.room, { ifAvailable: true }, (lock) => {
+          if (!lock || this.ended) return resolve(false)
+          resolve(true)
+          return new Promise<void>((release) => {
+            this.releaseTab = release
+          })
+        })
+        .catch(() => resolve(true))
+    })
+  }
+
   async start() {
     this.deadline = window.setTimeout(() => this.fail(pairingError), 18000)
     try {
       this.room = await roomId('voice/v2/' + this.secret)
+      if (!(await this.reserveTab())) return this.fail(rejected.duplicate)
+      this.token = await roomToken(this.device.id, this.secret)
+      if (this.host) this.stage.join(await memberNumber(this.token))
       if (this.ended) return
       if (this.host) await this.claim()
       else await this.join()
@@ -259,14 +297,21 @@ export class RoomSession {
     const initial = mode === 'admit' || mode === 'enter'
     let id = known
     let remote: MediaStreamTrack | undefined
+    let recognized: number | undefined
     let joined = false
     const limit = new ChatLimit()
+    const profileLimit = new ChatLimit()
     const link = new VoiceLink(conn, inbound, initial ? this.secret : this.meshKey, {
-      message: (event) => {
+      token: mode === 'enter' ? this.token : undefined,
+      message: async (event) => {
         if (this.ended) return
         if (inbound && !joined) {
           if (event.type !== 'join' || event.version !== 2) return link.close()
           if (mode === 'admit' && this.stage.locked) return link.depart('locked')
+          if (mode === 'admit' && event.token !== undefined) {
+            recognized = await memberNumber(event.token)
+            if (this.stage.members.has(recognized)) return link.depart('duplicate')
+          }
           joined = true
           void link.offer().catch(link.close)
           return
@@ -284,7 +329,11 @@ export class RoomSession {
           return
         }
         if (this.links.get(id) !== link) return
-        if (event.type === 'say') {
+        if (event.type === 'profile') {
+          if (!profileLimit.allow()) return
+          const profile = readProfile(event.profile)
+          if (profile) this.showProfile(id, profile)
+        } else if (event.type === 'say') {
           const text = chatText(event.text)
           if (text && limit.allow()) this.deliver(id, text)
         } else if (event.type === 'left') link.close()
@@ -299,7 +348,9 @@ export class RoomSession {
         if (this.ended) return
         if (mode === 'admit') {
           if (this.stage.locked) return link.depart('locked')
-          id = this.stage.join().id
+          if (recognized !== undefined && this.stage.members.has(recognized))
+            return link.depart('duplicate')
+          id = this.stage.join(recognized).id
           this.links.set(id, link)
           this.pending.delete(link)
           this.reservations.delete(conn.peer)
@@ -332,10 +383,25 @@ export class RoomSession {
 
   private linkReady(id: number, link: VoiceLink) {
     if (this.links.get(id) !== link) return
+    link.send({ type: 'profile', profile: this.profile })
     if (this.me?.seat != null && !this.me.muted && this.track)
       void link.microphone(this.track).catch(link.close)
     if (!this.host && id === this.leader) link.send({ type: 'sync' })
     this.count()
+  }
+
+  private showProfile(id: number, profile: Profile) {
+    this.patch({
+      profiles: { ...this.view.profiles, [id]: profile },
+      messages: this.view.messages.map((m) => (m.sender === id ? { ...m, profile } : m)),
+    })
+  }
+  changeProfile(profile: Profile) {
+    if (this.ended || !this.me) return
+    this.profile = profile
+    this.showProfile(this.me.id, profile)
+    // Send thumbnails once on connect or edit, never inside repeated seat updates.
+    for (const link of this.links.values()) if (link.connected) link.send({ type: 'profile', profile })
   }
 
   private input(id: number, track: MediaStreamTrack) {
@@ -385,6 +451,7 @@ export class RoomSession {
       addresses: { ...this.addresses },
       meshKey: this.meshKey,
       listingKey: id === roster.members[1]?.id ? this.publicRoom?.successorKey() : undefined,
+      recent: id === roster.members[1]?.id ? this.stage.recent() : undefined,
     }
   }
   private publish() {
@@ -436,7 +503,7 @@ export class RoomSession {
     this.publicRoom = backup
     this.started = state.started
     const before = this.me?.seat
-    this.stage.adopt(roster)
+    this.stage.adopt(roster, state.recent)
     for (const [id, link] of this.links)
       if (!this.stage.members.has(id)) {
         this.links.delete(id)
@@ -530,7 +597,13 @@ export class RoomSession {
     return true
   }
   private deliver(sender: number, text: string) {
-    const message = { id: ++this.messageId, sender, text, received: Date.now() }
+    const message = {
+      id: ++this.messageId,
+      sender,
+      profile: this.view.profiles[sender],
+      text,
+      received: Date.now(),
+    }
     this.patch({ messages: [...this.view.messages.slice(-149), message] })
   }
 
@@ -639,6 +712,7 @@ export class RoomSession {
   stop(endForEveryone = false) {
     if (this.ended) return
     this.ended = true
+    this.releaseTab?.()
     clearInterval(this.meter)
     clearInterval(this.retry)
     clearTimeout(this.deadline)

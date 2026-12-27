@@ -17,13 +17,14 @@ import { browse, roomTitle, titleLimit, type Listing, type Status } from './voic
 import { seats } from './voice/stage'
 
 interface Props {
+  profileButton: React.ReactNode
   busy: boolean
   error: string
   create: (title: string, privateRoom: boolean) => void
   join: (invite: string) => void
 }
 
-export default function Lobby({ busy, error, create, join }: Props) {
+export default function Lobby({ profileButton, busy, error, create, join }: Props) {
   const [name, setName] = useState('')
   const [privateRoom, setPrivateRoom] = useState(false)
   const [rooms, setRooms] = useState<Listing[]>([])
@@ -68,6 +69,7 @@ export default function Lobby({ busy, error, create, join }: Props) {
           Voice <span>Rooms</span>
         </h1>
         <p>Drop in to listen, take a seat to speak, or join the chat.</p>
+        {profileButton}
       </div>
       {error && (
         <div className="room-error lobby-error" role="alert">

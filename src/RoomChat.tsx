@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Crown, MessageCircle, Send, X } from 'lucide-react'
 import { chatText, messageLimit, type ChatMessage } from './voice/chat'
+import { Avatar } from './Avatar'
 import { nickname } from './voice/stage'
 
 interface Props {
@@ -54,8 +55,11 @@ export default function RoomChat({ open, messages, me, host, close, send }: Prop
         {messages.map((m) => (
           <div key={m.id} className={'chat-entry' + (m.sender === me ? ' mine' : '')}>
             <div>
+              <Avatar id={m.sender} profile={m.profile} />
               {m.sender === host && <Crown size={13} aria-label="Host" />}
-              <strong>{m.sender === me ? 'You' : nickname(m.sender)}</strong>
+              <strong dir="auto">
+                {m.sender === me ? 'You' : (m.profile?.name ?? nickname(m.sender))}
+              </strong>
               <time dateTime={new Date(m.received).toISOString()}>
                 {new Date(m.received).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </time>

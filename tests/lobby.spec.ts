@@ -35,6 +35,14 @@ test('public rooms appear on other browsers, hide when locked, and allow listene
   const { frames } = await setup(host, guest)
   const name = 'Coffee break ' + Math.random().toString(36).slice(2, 7)
   await start(host, name)
+  await act(host, 'Edit profile')
+  await host.getByLabel('Display name').fill('Hidden from the room list')
+  await host.getByLabel('Profile photo').setInputFiles('tests/fixtures/from-png.png')
+  await host.getByLabel('Photo zoom').waitFor()
+  await act(host, 'Save profile')
+  const device = await host.evaluate(
+    () => JSON.parse(localStorage.getItem('retroutils.voice.profile.v1')!).id,
+  )
   await guest.setViewportSize({ width: 320, height: 690 })
   await guest.goto('./')
   const join = guest.getByRole('button', { name: 'Join ' + name, exact: true })
@@ -48,6 +56,8 @@ test('public rooms appear on other browsers, hide when locked, and allow listene
   await join.press('Enter')
   await expect(guest.getByRole('heading', { name, exact: true })).toBeVisible()
   await expect(guest.locator('.empty-seat')).toHaveCount(8)
+  await expect(guest.locator('.listener-strip')).toContainText('Hidden from the room list')
+  await expect(guest.locator('.listener-strip img')).toHaveCount(1)
   await host.getByLabel('Chat message').fill('Checking listener chat')
   await act(host, 'Send message')
   await expect(guest.getByLabel('1 new message')).toBeVisible()
@@ -62,7 +72,10 @@ test('public rooms appear on other browsers, hide when locked, and allow listene
   await expect(host.getByRole('log').locator('em')).toHaveCount(0)
   await expect(host.getByRole('log').locator('.chat-entry')).toHaveCount(2)
   expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
-  expect(frames.join('')).not.toMatch(/Checking listener chat|hello from a listener/)
+  expect(frames.join('')).not.toMatch(
+    /Checking listener chat|hello from a listener|Hidden from the room list|data:image/,
+  )
+  expect(frames.join('')).not.toContain(device)
   await act(guest, 'Leave room')
   await guest.getByRole('dialog').getByRole('button', { name: 'Leave room' }).press('Enter')
   await expect(join).toBeVisible()

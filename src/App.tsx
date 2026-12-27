@@ -476,6 +476,10 @@ function App() {
           <div className="explain">
             <h3>1. Start or join a room</h3>
             <p>
+              Select the pencil next to your name to pick a nickname and photo. This browser remembers
+              your profile. You can edit it during a conversation too.
+            </p>
+            <p>
               Public rooms appear on the homepage. Enable Private room before creating one to keep it
               unlisted. Anyone with the invite link or QR code can join an unlocked room.
             </p>
@@ -530,7 +534,18 @@ function App() {
               Pages. The converter and background remover keep files on your device. The app has no
               analytics.
             </p>
-            <h3>Voice rooms use random nicknames</h3>
+            <h3>Your room profile</h3>
+            <p>
+              This browser saves your name, a small copy of your profile photo and a random device ID.
+              Each room gets a different identifier so it can recognize you when you rejoin. Room
+              participants can see and copy your name and photo. Profiles are unverified. Anyone using
+              this browser profile can use yours.
+            </p>
+            <p>
+              To start fresh, leave the room, select the pencil next to your name and choose Reset
+              profile. Clearing site data also resets your ID.
+            </p>
+            <h3>Voice room privacy</h3>
             <p>
               The homepage uses public Nostr relays to find rooms. Relays can see your IP address and
               public room names, invitation codes, start times and counts. Private rooms never publish a

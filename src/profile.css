@@ -1,0 +1,232 @@
+.join-profile {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 17px;
+  padding: 5px 14px 5px 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 40px;
+  max-width: 100%;
+  font-size: 14px;
+  transition:
+    border-color 0.18s,
+    box-shadow 0.18s;
+}
+.join-profile:hover:enabled {
+  border-color: var(--accent);
+  box-shadow: 0 3px 14px #7550ef14;
+}
+.join-profile > span:not(.voice-avatar) {
+  color: var(--second);
+  white-space: nowrap;
+}
+.join-profile > svg,
+.room-self > svg {
+  color: var(--accent);
+  flex-shrink: 0;
+  margin-left: 2px;
+}
+.join-profile .voice-avatar {
+  height: 32px;
+}
+.voice-avatar img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.voice-avatar {
+  overflow: hidden;
+  position: relative;
+}
+.dialog-body:has(.profile-editor) {
+  text-align: start;
+}
+.profile-editor {
+  font-size: 14px;
+}
+.profile-editor label {
+  display: block;
+  font-weight: 650;
+  margin: 18px 0 8px;
+}
+#profile-name {
+  border: 1px solid var(--border);
+  background: var(--base);
+  border-radius: 12px;
+  width: 100%;
+  padding: 11px 13px;
+  font-size: 16px;
+}
+.profile-photo,
+.profile-actions,
+.profile-info {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.profile-photo {
+  padding: 18px 12px;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--tint) 40%, var(--surface));
+  flex-wrap: wrap;
+}
+.profile-photo .voice-avatar {
+  height: 90px;
+  outline: 3px solid var(--surface);
+}
+.photo-options,
+.photo-crop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.photo-crop {
+  color: var(--second);
+  font-size: 12px;
+  gap: 5px;
+}
+.photo-crop input {
+  width: 116px;
+  accent-color: var(--accent);
+}
+.photo-crop canvas {
+  width: 116px;
+  height: 116px;
+  border-radius: 50%;
+  cursor: grab;
+  touch-action: none;
+  margin-bottom: 5px;
+}
+.photo-crop canvas:active {
+  cursor: grabbing;
+}
+.profile-info,
+.profile-temporary {
+  color: var(--second);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.profile-editor p.profile-info {
+  align-items: start;
+  gap: 8px;
+  margin-top: 15px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.profile-info svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--accent);
+}
+.profile-temporary {
+  display: block;
+  margin-top: 7px;
+}
+.profile-actions {
+  margin-top: 22px;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.profile-actions .primary {
+  margin-left: auto;
+  min-height: 43px;
+  padding-inline: 17px;
+  font-size: 14px;
+}
+.profile-editor .error-text {
+  margin-top: 10px;
+}
+.room-self {
+  text-align: start;
+  min-width: 0;
+  border-radius: 12px;
+}
+.room-self:hover strong {
+  color: var(--accent);
+}
+.room-self > div {
+  min-width: 0;
+}
+.room-self strong,
+.join-profile strong,
+.speaker-name bdi,
+.chat-entry strong,
+.listener bdi {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.speaker-name,
+.listener,
+.chat-entry > div {
+  min-width: 0;
+  max-width: 100%;
+}
+.voice-people > div > span:not(.voice-avatar) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.voice-people button {
+  flex-shrink: 0;
+}
+.chat-entry .voice-avatar {
+  height: 22px;
+}
+.chat-entry .voice-avatar svg {
+  color: var(--avatar-ink);
+}
+.chat-entry time {
+  white-space: nowrap;
+}
+.room-self strong {
+  max-width: 16ch;
+}
+@media (max-width: 690px) {
+  .room-self {
+    max-width: 100%;
+  }
+  .room-self > div {
+    display: flex;
+    align-items: center;
+  }
+  .room-self span:not(.voice-avatar) {
+    white-space: nowrap;
+  }
+  .room-self strong {
+    max-width: 35vw;
+  }
+  .profile-actions {
+    gap: 10px;
+  }
+  .profile-actions .primary {
+    padding-inline: 12px;
+  }
+}
+@media (max-width: 375px) {
+  .profile-photo {
+    gap: 12px;
+  }
+  .profile-photo .voice-avatar {
+    height: 70px;
+  }
+  .photo-crop {
+    width: 100%;
+  }
+  .profile-editor .profile-actions .primary {
+    font-size: 13px;
+  }
+  .voice-people button svg {
+    display: none;
+  }
+}

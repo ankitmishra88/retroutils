@@ -1,7 +1,10 @@
+import type { Profile } from './profile'
+
 export const messageLimit = 500
 export interface ChatMessage {
   id: number
   sender: number
+  profile?: Profile
   text: string
   received: number
 }

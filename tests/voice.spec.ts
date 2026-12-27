@@ -328,3 +328,143 @@ test('closing the creator tab transfers the public listing and permits new joins
     await client.close()
   }
 })
+
+test('a saved profile follows a speaker into chat and returns after host handoff', async ({
+  page: host,
+  receiver: guest,
+}) => {
+  const lobby = directory()
+  const signal = signaling()
+  for (const p of [host, guest]) {
+    await p.addInitScript(syntheticAudio, 450)
+    if (!live) await signal(p)
+    await lobby.watch(p)
+  }
+  await host.goto('./')
+  await action(host, 'Edit profile')
+  await host.getByLabel('Display name').fill('River Finch')
+  await host.getByLabel('Profile photo').setInputFiles('tests/fixtures/from-heic.heic')
+  await host.getByLabel('Photo zoom').press('ArrowRight')
+  await action(host, 'Save profile')
+  await expect(host.locator('.join-profile img')).toHaveCount(1)
+  const link = await create(host)
+  await expect(host.locator('.room-self')).toContainText('River Finch')
+  await expect(host.locator('.voice-title')).not.toContainText('River Finch')
+  await guest.goto(link)
+  await action(guest, 'Edit profile')
+  await guest.getByLabel('Display name').fill('Amber Moon')
+  await action(guest, 'Save profile')
+  await action(guest, 'Join room')
+  await connected(guest, 2)
+  await expect(host.locator('.listener-strip')).toContainText('Amber Moon')
+  await expect(guest.locator('.listener-strip')).toContainText('River Finch')
+  await expect(guest.locator('.listener-strip img')).toHaveCount(1)
+  await action(host, 'Take seat 2')
+  await expect(guest.locator('[data-seat="2"]')).toContainText('River Finch')
+  await expect(guest.locator('[data-seat="2"] img')).toHaveCount(1)
+  await chat(host, 'Hello from my profile')
+  await guest.locator('.chat-toggle').press('Enter')
+  await expect(guest.getByRole('log')).toContainText('River Finch')
+  await expect(guest.getByRole('log').locator('img')).toHaveCount(1)
+  await action(guest, 'People in room')
+  const row = guest.locator('.voice-people > div').filter({ hasText: 'River Finch' })
+  await expect(row.locator('img')).toHaveCount(1)
+  const number = (await row.innerText()).match(/#[A-F0-9]{4}/)?.[0]
+  expect(number).toBeTruthy()
+  await action(guest, 'Close')
+  await action(host, 'Edit profile')
+  await host.getByLabel('Display name').fill('River Song')
+  await action(host, 'Save profile')
+  await expect(guest.locator('[data-seat="2"]')).toContainText('River Song')
+  await exitRoom(host, 'Leave room')
+  await expect(guest.getByRole('button', { name: 'Invite' })).toBeEnabled()
+  await request(host, link)
+  await connected(host, 2)
+  await expect(host.locator('.room-self')).toContainText('Welcome back')
+  await expect(host.locator('.room-self')).toContainText('River Song')
+  await expect(guest.locator('.listener-strip img')).toHaveCount(1)
+  await action(guest, 'People in room')
+  const returned = guest.locator('.voice-people > div').filter({ hasText: 'River Song' })
+  await expect(returned).toContainText('Listening · Returning')
+  await expect(returned).toContainText(number!)
+  await action(guest, 'Close')
+  await action(host, 'Edit profile')
+  await action(host, 'Remove photo')
+  await action(host, 'Save profile')
+  await expect(guest.locator('.listener-strip img')).toHaveCount(0)
+  expect(lobby.frames.join('')).not.toMatch(/River Song|Amber Moon|River Finch|data:image/)
+  await exitRoom(guest, 'End room')
+})
+
+test('profile photo and name survive reopening the browser page until reset', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 745 })
+  await page.goto('./')
+  await action(page, 'Edit profile')
+  await page.getByLabel('Display name').fill('   ')
+  await expect(page.getByRole('button', { name: 'Save profile' })).toBeDisabled()
+  await page.getByLabel('Display name').fill('A long name for phone layout')
+  await page.getByLabel('Profile photo').setInputFiles('tests/fixtures/from-jpg.jpg')
+  await page.getByLabel('Photo zoom').press('ArrowRight')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  expect(await page.getByRole('dialog').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await action(page, 'Save profile')
+  await expect(page.locator('.join-profile img')).toHaveCount(1)
+  await page.reload()
+  await expect(page.locator('.join-profile')).toContainText('A long name for phone layout')
+  await expect(page.locator('.join-profile img')).toHaveCount(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  const device = () =>
+    page.evaluate(() => JSON.parse(localStorage.getItem('retroutils.voice.profile.v1')!).id)
+  const before = await device()
+  await action(page, 'Edit profile')
+  await action(page, 'Reset profile')
+  await action(page, 'Reset profile')
+  await page.reload()
+  await expect(page.locator('.join-profile')).toBeVisible()
+  await expect(page.locator('.join-profile')).not.toContainText('A long name for phone layout')
+  await expect(page.locator('.join-profile img')).toHaveCount(0)
+  expect(await device()).not.toBe(before)
+})
+
+test('blocked site storage still allows a temporary profile', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      get() {
+        throw new DOMException('Storage disabled', 'SecurityError')
+      },
+    })
+  })
+  await signaling()(page)
+  await page.goto('./')
+  await expect(page.getByText(/This profile is temporary/)).toBeVisible()
+  await action(page, 'Edit profile')
+  await page.getByLabel('Display name').fill('Just visiting')
+  await action(page, 'Save profile')
+  await page.getByRole('switch').check()
+  await action(page, 'Create room')
+  await expect(page.locator('.room-self')).toContainText('Just visiting')
+  await exitRoom(page, 'Leave room')
+})
+
+test('a duplicate profile cannot take over an active session', async ({
+  page: host,
+  receiver: guest,
+}) => {
+  const other = await host.context().newPage()
+  try {
+    const signal = signaling()
+    for (const p of [host, guest, other]) {
+      if (!live) await signal(p)
+      if (p !== host) await directory().watch(p)
+    }
+    const link = await create(host)
+    await request(guest, link)
+    await connected(host, 2)
+    await request(other, link)
+    await expect(other.getByRole('alert')).toContainText('already in the room')
+    await connected(host, 2)
+    await connected(guest, 2)
+  } finally {
+    await other.close()
+  }
+})

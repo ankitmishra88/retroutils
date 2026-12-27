@@ -489,6 +489,11 @@ function App() {
               speak. Mute to keep your seat or stand up to release the microphone. Open Chat to send
               messages from any seat or as a listener.
             </p>
+            <p>
+              Your browser compresses your voice before sending it. Supported browsers also send less data
+              during pauses. Mute stops your outgoing audio. The speaker button only changes what you
+              hear.
+            </p>
             <h3>3. Keep the room open</h3>
             <p>
               Each speaker sends audio directly to the other participants. If the host leaves, the next

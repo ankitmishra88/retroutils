@@ -11,10 +11,15 @@ interface Input {
 export class AudioRoom {
   readonly context = new AudioContext({ latencyHint: 'interactive' })
   private monitor = this.context.createGain()
+  private silent = this.context.createGain()
   private inputs = new Map<number, Input>()
   private samples = new Float32Array(512)
 
   constructor() {
+    // Keep the local analyser in the active audio graph without playing
+    // the microphone back to its owner.
+    this.silent.gain.value = 0
+    this.silent.connect(this.monitor)
     this.monitor.connect(this.context.destination)
   }
 
@@ -38,7 +43,7 @@ export class AudioRoom {
     const gate = this.context.createGain()
     gate.gain.value = enabled ? 1 : 0
     source.connect(meter).connect(gate)
-    if (!local) gate.connect(this.monitor)
+    gate.connect(local ? this.silent : this.monitor)
     this.inputs.set(id, { playback, source, meter, gate, activeUntil: 0 })
   }
 

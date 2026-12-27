@@ -17,7 +17,13 @@ const quiet = async (page: Page) => expect.poll(() => volume(page), { timeout: 8
 
 declare global {
   interface Window {
-    testVoice: { tracks: MediaStreamTrack[]; level: () => number; deny: boolean }
+    testVoice: {
+      tracks: MediaStreamTrack[]
+      level: () => number
+      deny: boolean
+      gain?: GainNode
+      sender?: RTCRtpSender
+    }
   }
 }
 
@@ -55,6 +61,7 @@ function syntheticAudio(frequency: number) {
         const source = context.createOscillator()
         source.frequency.value = frequency
         const gain = context.createGain()
+        state.gain = gain
         gain.gain.value = 0.22
         source.connect(gain).connect(output)
         source.start()
@@ -148,6 +155,66 @@ test('voice reaches others, respects mute and stops when people stand or leave',
   expect(await mic(host)).toEqual([['ended', true]])
   if (live) expect(signals.some((msg) => msg.includes('OFFER'))).toBe(true)
   expect(signals.some((s) => s.includes(link.split('=')[1]) || s.includes('m=audio'))).toBe(false)
+})
+
+test('compressed speech resumes after natural silence and mute', async ({
+  page: host,
+  receiver: guest,
+  browserName,
+}) => {
+  const route = signaling()
+  for (const page of [host, guest]) {
+    await route(page)
+    await page.addInitScript(syntheticAudio, 440)
+    await page.addInitScript(() => {
+      const replace = RTCRtpSender.prototype.replaceTrack
+      RTCRtpSender.prototype.replaceTrack = function (track) {
+        if (track?.kind === 'audio') window.testVoice.sender = this
+        return replace.call(this, track)
+      }
+    })
+  }
+  await request(guest, await create(host))
+  await action(host, 'Take seat 1')
+  await sound(guest)
+  const localSeat = host.locator('[data-seat="1"]')
+  await expect(localSeat).toHaveAttribute('data-status', 'Speaking')
+  await quiet(host)
+  const rate = (p: Page) =>
+    p.evaluate(() => window.testVoice.sender?.getParameters().encodings[0]?.maxBitrate)
+  if (browserName === 'chromium') await expect.poll(() => rate(host)).toBe(16000)
+  await host.evaluate(() => {
+    window.testVoice.gain!.gain.value = 0
+  })
+  await quiet(guest)
+  await expect(localSeat).toHaveAttribute('data-status', 'Mic on')
+  expect(await mic(host)).toEqual([['live', true]])
+  if (browserName === 'chromium') {
+    // Continuous Opus normally sends 50 packets/sec. During a quiet pause
+    // verify that DTX reduces traffic while the microphone remains live.
+    const packets = () =>
+      host.evaluate(async () => {
+        const stats = await window.testVoice.sender!.getStats()
+        const audio = [...stats.values()].find((s) => s.type === 'outbound-rtp')
+        return { count: audio.packetsSent, time: audio.timestamp }
+      })
+    const before = await packets()
+    await expect.poll(async () => (await packets()).time - before.time).toBeGreaterThan(1000)
+    const after = await packets()
+    expect((1000 * (after.count - before.count)) / (after.time - before.time)).toBeLessThan(30)
+  }
+  await host.evaluate(() => {
+    window.testVoice.gain!.gain.value = 0.22
+  })
+  await sound(guest)
+  await action(host, 'Mute')
+  await quiet(guest)
+  await action(host, 'Unmute')
+  await sound(guest)
+  if (browserName === 'chromium') await expect.poll(() => rate(host)).toBe(16000)
+  await action(guest, 'Take seat 2')
+  await sound(host)
+  if (browserName === 'chromium') await expect.poll(() => rate(guest)).toBe(16000)
 })
 
 test('the host can lock a room, reopen it, and disconnect a speaker', async ({

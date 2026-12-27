@@ -621,7 +621,12 @@ export class RoomSession {
     this.patch({ requesting: seat, warning: '' })
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        audio: {
+          channelCount: { ideal: 1 },
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
         video: false,
       })
       if (this.ended || token !== this.attempt) {

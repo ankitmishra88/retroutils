@@ -1,6 +1,6 @@
 # RetroUtils
 
-[Voice Rooms](https://gurumitra.com/) · [Image converter](https://gurumitra.com/#converter) · [Background remover](https://gurumitra.com/#background-remover) · [Quick Share](https://gurumitra.com/#share) · [Deployment runs](https://github.com/ankitmishra88/retroutils/actions/workflows/pages.yml)
+[Voice Rooms](https://gurumitra.com/) · [Image converter](https://gurumitra.com/#converter) · [Background remover](https://gurumitra.com/#background-remover) · [Video & audio](https://gurumitra.com/#youtube) · [Quick Share](https://gurumitra.com/#share) · [Deployment runs](https://github.com/ankitmishra88/retroutils/actions/workflows/pages.yml)
 
 Convert, resize, compress, and remove image backgrounds in the browser. Quick Share sends originals directly to one person. The homepage lists live public voice rooms, with private invitations and in-room chat also available. RetroUtils is a static React and TypeScript application built with Vite and Tailwind CSS. A Web Worker handles image decoding, resizing, encoding, previews, EXIF handling, and ZIP creation. It loads WebAssembly codecs on demand.
 
@@ -22,6 +22,18 @@ Convert, resize, compress, and remove image backgrounds in the browser. Quick Sh
 The first removal loads about 59 MB of assets before HTTP compression. The model and runtime are served by the app itself and can be cached by the browser. Standard conversions never request them. A single-threaded WebAssembly session runs inside the conversion worker without an inference service. The full-detail mask uses a 1024 × 1024 input. **Fast mode** uses 640 × 640 for lower memory use. Both preserve the source dimensions unless you choose to resize or export an icon.
 
 Use a photo with one clear subject. Fine hair, glass, shadows, busy scenes, and subjects that blend into the background can leave gaps or halos. Review the preview before downloading. On memory-constrained devices, try Fast mode. The model is [IS-Net](https://github.com/xuebinqin/DIS) with [quantized weights, attribution, and license details](src/assets/NOTICE.md), run using ONNX Runtime Web. The model file is included in this repository.
+
+## Download your YouTube uploads and convert local media
+
+1. Open [Video & audio](https://gurumitra.com/#youtube). For one of your own uploads, paste its video or Shorts URL and select **Open Studio**. The link opens the video's details in YouTube Studio. You can also leave the field empty to open the dashboard.
+2. Sign into the channel that owns the upload. In Studio, use **Content → ⋮ → Download** as described in [YouTube's instructions](https://support.google.com/youtube/answer/56100). You can also use a file from [Google Takeout](https://takeout.google.com/) after extracting it.
+3. Drop the saved file onto the tool or use **Choose file**. If you already have a video or audio file, start here. The tool accepts MP4, M4V, MOV, WebM, MKV, AVI, MP3, M4A, WAV, AAC, OGG, Opus and FLAC. Codec compatibility and previews vary.
+4. Select **Audio** for MP3, M4A, WAV or FLAC. MP3 and M4A offer 128, 192, 256 and 320 kbps. Select **Video** for MP4, MOV or MKV with H.264 and AAC, or WebM with VP9 and Opus. Pick a quality and optionally limit the shorter side to 1080, 720, 480 or 360 pixels. Silent videos stay silent.
+5. Select **Convert**, keep the tab open, then **Download**. Save each result before changing settings, replacing the file or leaving the tool. You can cancel and retry with the original file.
+
+The URL field only prepares a Studio link from the video ID. YouTube handles the download. RetroUtils does not fetch arbitrary watch links, request Google credentials or contact YouTube while you type. The encoder loads from this site on first use. A dedicated worker reads the selected file on demand and holds the output in memory. Very large files can exhaust browser memory, particularly on phones. Video re-encoding can take several minutes. The tool exports the first video and audio tracks as applicable and omits subtitles, chapters and source metadata.
+
+Run `npm run test:e2e -- tests/media.spec.ts` to generate a local test clip, verify Studio routing and privacy, download all eight formats, inspect their streams and decode the results. The suite also checks cancellation, invalid files and silent videos.
 
 ## Share photos and videos privately
 
@@ -168,6 +180,8 @@ To set up another copy, enable **GitHub Actions** as the source under **Settings
 For a [custom domain](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site), verify ownership in your account’s Pages settings, then set the domain in the repository’s Pages settings before pointing DNS to GitHub. Enable **Enforce HTTPS** when the certificate is ready. Test the published address with `BASE_URL` as shown above.
 
 ## Code map
+
+- [Video & audio](src/MediaExport.tsx) handles the Studio handoff, preview and downloads. The [media worker](src/media/encode.worker.ts) uses the single-threaded [FFmpeg WebAssembly core](https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v0.13.0), with a local file as its only input.
 
 - [App](src/App.tsx), [Workspace](src/Workspace.tsx), and [Dialog](src/Dialog.tsx) provide the interface.
 - [useConverter](src/useConverter.ts) owns the queue, cancellation, and object URLs.

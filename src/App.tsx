@@ -3,6 +3,7 @@ import {
   ArrowRight,
   ArrowRightLeft,
   Scissors,
+  Film,
   AudioLines,
   Send,
   ChevronRight,
@@ -21,9 +22,11 @@ import Workspace from './Workspace'
 import { Dialog } from './Dialog'
 
 const QuickShare = lazy(() => import('./QuickShare'))
+const MediaExport = lazy(() => import('./MediaExport'))
 const VoiceRoom = lazy(() => import('./VoiceRoom'))
 const liveRoute = () => {
   if (!location.hash) return '#room'
+  if (location.hash === '#youtube') return '#youtube'
   return /^#(?:share|room)(?:=|$)/.test(location.hash) ? location.hash : ''
 }
 
@@ -105,13 +108,15 @@ function App() {
   const [modal, setModal] = useState<Modal>()
   const [route, setRoute] = useState(liveRoute)
   const [inRoom, setInRoom] = useState(false)
+  const [encoding, setEncoding] = useState(false)
   const roomChanged = useCallback((active: boolean) => {
     setInRoom(active)
     if (active) setModal(undefined)
   }, [])
   const room = route.startsWith('#room')
   const share = route.startsWith('#share')
-  function openTool(hash: '#share' | '#room') {
+  const media = route === '#youtube'
+  function openTool(hash: '#share' | '#room' | '#youtube') {
     history.replaceState(null, '', hash)
     setDrag(false)
     setRoute(hash)
@@ -139,14 +144,16 @@ function App() {
     return () => window.removeEventListener('hashchange', sync)
   }, [])
   useEffect(() => {
-    document.title = room
-      ? 'Voice Rooms | Live audio and chat · RetroUtils'
-      : share
-        ? 'Quick Share | Private photo and video links · RetroUtils'
-        : cutout
-          ? 'Background Remover | Transparent PNG · RetroUtils'
-          : 'Image Converter | HEIC to JPG, PNG, WebP & more · RetroUtils'
-  }, [cutout, share, room])
+    document.title = media
+      ? 'Video & Audio Converter | YouTube Studio exports · RetroUtils'
+      : room
+        ? 'Voice Rooms | Live audio and chat · RetroUtils'
+        : share
+          ? 'Quick Share | Private photo and video links · RetroUtils'
+          : cutout
+            ? 'Background Remover | Transparent PNG · RetroUtils'
+            : 'Image Converter | HEIC to JPG, PNG, WebP & more · RetroUtils'
+  }, [cutout, share, room, media])
   const openPicker = () => picker.current?.click()
   const close = () => setModal(undefined)
   const themeLabel = dark ? 'Switch to light mode' : 'Switch to dark mode'
@@ -216,7 +223,7 @@ function App() {
           </a>
           <div className="tool-switch" role="group" aria-label="Media tools">
             <button
-              disabled={c.busy}
+              disabled={c.busy || encoding}
               aria-pressed={room}
               aria-label="Voice Room"
               onClick={() => {
@@ -227,11 +234,15 @@ function App() {
               <span className="full-label">Voice Room</span>
               <span className="short-label">Voice</span>
             </button>
-            <button disabled={c.busy} aria-pressed={!route && !cutout} onClick={() => tool(false)}>
+            <button
+              disabled={c.busy || encoding}
+              aria-pressed={!route && !cutout}
+              onClick={() => tool(false)}
+            >
               <ArrowRightLeft size={16} /> Converter
             </button>
             <button
-              disabled={c.busy}
+              disabled={c.busy || encoding}
               aria-pressed={!route && cutout}
               onClick={() => tool(true)}
               aria-label="Background remover"
@@ -242,6 +253,16 @@ function App() {
             </button>
             <button
               disabled={c.busy}
+              aria-pressed={media}
+              aria-label="Video and audio"
+              onClick={() => openTool('#youtube')}
+            >
+              <Film size={16} />
+              <span className="full-label">Video &amp; audio</span>
+              <span className="short-label">Video</span>
+            </button>
+            <button
+              disabled={c.busy || encoding}
               aria-pressed={share}
               aria-label="Quick Share"
               onClick={() => {
@@ -281,8 +302,16 @@ function App() {
         <div className="clouds" />
       </div>
       {route ? (
-        <Suspense fallback={<main role="status">Opening {room ? 'Voice Room' : 'Quick Share'}…</main>}>
-          {!window.isSecureContext && location.protocol === 'http:' ? (
+        <Suspense
+          fallback={
+            <main role="status">
+              Opening {media ? 'Video & audio' : room ? 'Voice Room' : 'Quick Share'}…
+            </main>
+          }
+        >
+          {media ? (
+            <MediaExport setBusy={setEncoding} />
+          ) : !window.isSecureContext && location.protocol === 'http:' ? (
             <SecureConnection room={room} />
           ) : room ? (
             <VoiceRoom
@@ -482,6 +511,27 @@ function App() {
           </div>
         </Dialog>
       )}
+      {modal === 'help' && media && (
+        <Dialog title="Save video or audio" close={close}>
+          <div className="explain">
+            <h3>1. Get your upload</h3>
+            <p>
+              Open YouTube Studio with the channel that uploaded the video. In Content, find your video,
+              open its menu and choose Download. You can also start with a file on this device.
+            </p>
+            <h3>2. Choose the file and format</h3>
+            <p>
+              Drop the file here. Choose Audio to extract the soundtrack or Video to keep the picture. A
+              higher bitrate keeps more audio detail. A lower video resolution saves space.
+            </p>
+            <h3>3. Save a copy</h3>
+            <p>
+              Select Convert and keep this tab open. The first conversion loads the encoder. Large files
+              can take time and use considerable memory. Download the result before leaving.
+            </p>
+          </div>
+        </Dialog>
+      )}
       {modal === 'help' && room && (
         <Dialog title="How Voice Room works" close={close}>
           <div className="explain">
@@ -558,8 +608,8 @@ function App() {
             <h3>Processing stays in this tab</h3>
             <p>
               Your browser downloads the app, codecs, and optional background removal model from GitHub
-              Pages. The converter and background remover keep files on your device. The app has no
-              analytics.
+              Pages. Images, videos and audio stay on your device during conversion. YouTube links are
+              read locally. Opening Studio sends the video ID to YouTube. The app has no analytics.
             </p>
             <h3>Your room profile</h3>
             <p>

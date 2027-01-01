@@ -102,7 +102,7 @@ header {
   border-bottom: 1px solid var(--border);
 }
 .nav-wrap {
-  max-width: 1192px;
+  max-width: 1320px;
   margin: auto;
   padding: 0 36px;
   height: 72px;
@@ -1096,46 +1096,16 @@ dialog.wide {
   font-size: 12px;
 }
 @media (max-width: 960px) {
-  .nav-link:first-child {
-    display: none;
-  }
   .swatch {
     width: 35px;
   }
 }
 @media (max-width: 800px) {
-  .nav-link span {
-    display: none;
-  }
-  .tool-switch button {
-    padding: 7px 10px;
-  }
   .cutout-image {
     height: clamp(225px, 36vh, 370px);
   }
 }
 @media (max-width: 690px) {
-  .nav-wrap {
-    flex-wrap: wrap;
-    height: auto;
-    padding: 12px 16px 11px;
-    row-gap: 9px;
-  }
-  .tool-switch {
-    order: 3;
-    flex-basis: 100%;
-    margin: 0;
-    justify-content: space-evenly;
-  }
-  .tool-switch button {
-    font-size: 13px;
-    padding: 7px 5px;
-    flex: 1 0 auto;
-    gap: 6px;
-  }
-  .sky {
-    inset-block-start: 110px;
-  }
   .intro .cutout-title {
     font-size: clamp(24px, 7.8vw, 38px);
   }
@@ -1149,39 +1119,35 @@ dialog.wide {
     height: clamp(185px, 27vh, 320px);
   }
 }
-@media (max-width: 360px) {
-  .tool-switch svg {
-    display: none;
-  }
-}
 
+/* Keep all five tools visible across desktop, tablet and phone widths. */
 .tool-switch {
   white-space: nowrap;
 }
 .tool-switch .short-label {
   display: none;
 }
-@media (max-width: 1191px) {
-  .nav-link:first-child {
-    display: none;
+@media (max-width: 1290px) {
+  .tool-switch button {
+    padding-inline: 10px;
   }
-}
-@media (max-width: 1030px) {
-  .nav-link span,
-  .nav-line {
+  .nav-link:first-child {
     display: none;
   }
   nav {
     gap: 18px;
   }
+}
+@media (max-width: 1130px) {
+  .nav-line,
+  .nav-link span {
+    display: none;
+  }
   .nav-wrap {
     padding-inline: 20px;
   }
-  .tool-switch button {
-    padding: 7px 9px;
-  }
 }
-@media (max-width: 884px) {
+@media (max-width: 1030px) {
   .tool-switch .full-label {
     display: none;
   }
@@ -1189,22 +1155,47 @@ dialog.wide {
     display: inline;
   }
 }
-@media (max-width: 811px) {
+@media (max-width: 895px) {
+  .tool-switch button {
+    padding-inline: 7px;
+  }
   .tool-switch svg {
     display: none;
   }
 }
-@media (max-width: 690px) {
+@media (max-width: 745px) {
+  .sky {
+    inset-block-start: 110px;
+  }
   .nav-wrap {
-    padding-inline: 14px;
+    height: auto;
+    flex-wrap: wrap;
+    padding: 12px 14px 11px;
+    row-gap: 9px;
+  }
+  .tool-switch {
+    order: 3;
+    flex-basis: 100%;
+    margin: 0;
   }
   .tool-switch button {
-    padding: 8px 4px;
+    flex: 1 0 auto;
+    padding: 8px 3px;
     font-size: clamp(11px, 3.2vw, 13px);
   }
 }
-@media (min-width: 475px) and (max-width: 690px) {
+@media (min-width: 545px) and (max-width: 745px) {
   .tool-switch svg {
     display: block;
+  }
+}
+@media (max-width: 370px) {
+  .tool-switch {
+    gap: 0;
+    padding-inline: 2px;
+  }
+  .tool-switch button {
+    padding-inline: 1px;
+    font-size: 10.5px;
   }
 }

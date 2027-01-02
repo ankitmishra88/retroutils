@@ -1,0 +1,456 @@
+.room-privacy-info,
+.room-dock-identity,
+.stage-total {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.room-alerts:empty,
+.piano-navigation[hidden] {
+  display: none;
+}
+
+/* Give the instrument the full page, keeping the stage comfortably grouped. */
+main.voice-live.piano-room {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+}
+.piano-room .voice-stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100dvh;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.piano-room .room-dock {
+  border-radius: 0;
+}
+.piano-room .seat-grid {
+  max-width: 960px;
+  margin-inline: auto;
+}
+.piano-room .voice-section.listeners {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-block: 10px;
+  font-size: 13px;
+}
+.piano-room .listener-strip {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+.piano-room .piano-key.sharp[tabindex='-1'] {
+  visibility: hidden;
+}
+.piano-room .piano-key.sharp {
+  font-size: 10px;
+}
+.piano-room .piano-key.sharp span {
+  display: block;
+}
+.piano-room .room-columns {
+  gap: 0;
+}
+@media (min-width: 691px) {
+  .piano-room .voice-bar,
+  .piano-room .room-dock {
+    padding-block: 12px;
+  }
+  .piano-room .room-privacy-bar {
+    padding-bottom: 9px;
+  }
+  .piano-room .voice-section.listeners {
+    padding-block: 8px;
+  }
+}
+@media (min-width: 691px) and (max-height: 800px) {
+  .piano-room .seat-circle {
+    height: 42px;
+  }
+  .piano-room .voice-seat {
+    gap: 4px;
+  }
+  .piano-room .seat-grid {
+    row-gap: 9px;
+    padding-bottom: 9px;
+  }
+}
+.piano-room .shared-piano {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(285px, 0.85fr) minmax(0, 2fr);
+  align-items: center;
+  grid-template-rows: auto minmax(166px, 1fr) auto;
+  gap: 8px 28px;
+  padding-block: 9px;
+  margin-inline: clamp(8px, 1.6vw, 24px);
+}
+.piano-room .piano-heading {
+  margin: 0;
+}
+.piano-room .piano-navigation {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+}
+.piano-room .piano-bed {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+.piano-room .piano-caption {
+  grid-column: 1 / -1;
+}
+@media (max-width: 599px) {
+  .piano-room:not(.midi-landscape) .shared-piano {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .piano-room:not(.midi-landscape) .piano-bed {
+    height: clamp(156px, 20dvh, 210px);
+    flex: 1 0 auto;
+  }
+}
+
+/* Use the long axis as the playing surface on a phone. Only the room turns,
+   so returning to Chill Room, the lobby, or another tool restores portrait. */
+body:has(.midi-landscape) {
+  overflow: hidden;
+}
+main.voice-live.midi-landscape {
+  display: block;
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--surface);
+}
+.midi-landscape .room-columns {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  display: block;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+.midi-turned .room-columns {
+  width: 100dvh;
+  height: 100dvw;
+  transform-origin: top left;
+  transform: translateX(100dvw) rotate(90deg);
+  padding: env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
+    env(safe-area-inset-top);
+}
+.midi-turned dialog {
+  inset: 50% auto auto 50%;
+  margin: 0;
+  width: min(490px, calc(100dvh - 24px));
+  max-width: none;
+  max-height: calc(100dvw - 20px);
+  transform: translate(-50%, -50%) rotate(90deg);
+  animation: none;
+}
+.midi-landscape .dialog-body {
+  padding: 18px;
+}
+.midi-landscape .voice-stage {
+  display: grid;
+  container-type: size;
+  height: 100%;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(188px, 39%) minmax(0, 1fr);
+  grid-template-rows: repeat(3, clamp(40px, 12.3vmin, 61px)) auto auto minmax(0, 1fr);
+  grid-template-areas:
+    'title seats manage'
+    'mode seats actions'
+    'privacy seats identity'
+    'alerts alerts alerts'
+    'feedback feedback feedback'
+    'piano piano piano';
+  padding: 4px 8px 7px;
+  align-items: center;
+  animation: none;
+}
+.midi-landscape .voice-bar,
+.midi-landscape .room-privacy-bar,
+.midi-landscape .voice-section.speakers,
+.midi-landscape .speakers .voice-label,
+.midi-landscape .room-dock {
+  display: contents;
+}
+.midi-landscape .voice-section.listeners,
+.midi-landscape .speakers .voice-label > h2,
+.midi-landscape .speakers .voice-label > span,
+.midi-landscape .voice-bar .voice-title .on-air,
+.midi-landscape .room-self > div,
+.midi-landscape .room-self > svg,
+.midi-landscape .desktop-hint {
+  display: none;
+}
+.midi-landscape .voice-title {
+  grid-area: title;
+  width: 100%;
+  align-items: center;
+  gap: 5px;
+  padding-left: 3px;
+  padding-right: 6px;
+}
+.midi-landscape .voice-title h1 {
+  font-size: 15px;
+  line-height: 1.15;
+}
+.midi-landscape .room-management {
+  grid-area: manage;
+  justify-content: flex-end;
+}
+.midi-landscape .room-privacy-info {
+  grid-area: privacy;
+  font-size: 12px;
+  color: var(--second);
+  padding-left: 3px;
+  gap: 5px;
+}
+.midi-landscape .stage-total {
+  margin-left: 6px;
+  gap: 4px;
+  font-weight: 650;
+}
+.midi-landscape .room-controls {
+  grid-area: actions;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.midi-landscape .room-dock-identity {
+  grid-area: identity;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.midi-landscape .room-self .voice-avatar {
+  height: 30px;
+}
+.midi-landscape .room-self {
+  min-height: 36px;
+  min-width: 36px;
+  justify-content: center;
+}
+.midi-landscape .room-alerts {
+  grid-area: alerts;
+}
+.midi-landscape .room-feedback {
+  grid-area: feedback;
+  margin: 0;
+  justify-content: center;
+}
+.midi-landscape .room-notice,
+.midi-landscape .room-feedback {
+  font-size: 11px;
+  padding: 3px;
+}
+.midi-landscape .room-mode {
+  grid-area: mode;
+  margin: 0;
+  justify-self: start;
+  font-size: 12px;
+  min-height: 35px;
+  white-space: nowrap;
+}
+.midi-landscape .room-mode:has(select) {
+  padding-inline: 9px;
+}
+.midi-landscape .voice-stage button:is(.primary, .room-action) {
+  min-width: 36px;
+  min-height: 36px;
+  width: auto;
+  margin: 0;
+  font-size: 12px;
+  gap: 5px;
+  padding-inline: 8px;
+}
+.midi-landscape .voice-stage .invite-people {
+  margin-left: 0;
+}
+.midi-landscape .seat-grid {
+  grid-area: seats;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0 5px;
+  gap: 0;
+  border: none;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+}
+.midi-landscape .voice-seat {
+  align-self: center;
+  height: 100%;
+  justify-content: center;
+  gap: 4px;
+  flex-direction: row;
+  font-size: 11px;
+}
+.midi-landscape .seat-grid .host-seat {
+  position: relative;
+  margin: 0;
+  max-width: 100%;
+  gap: 9px;
+}
+.midi-landscape .host-seat .seat-label,
+.midi-landscape .host-seat .speaker-name {
+  position: absolute;
+  left: calc(100% + 8px);
+  max-width: calc(18cqw - 26px);
+  width: max-content;
+  white-space: nowrap;
+}
+.midi-landscape .voice-seat .seat-circle {
+  height: clamp(28px, 8.5cqh, 40px);
+  flex-shrink: 0;
+}
+.midi-landscape .seat-circle > svg {
+  height: 16px;
+  width: 16px;
+}
+.midi-landscape .mic-badge {
+  width: 16px;
+  height: 16px;
+}
+.midi-landscape .mic-badge svg {
+  height: 10px;
+}
+.midi-landscape .speaker-name {
+  gap: 3px;
+}
+.midi-landscape .voice-seat:not(.host-seat) .speaker-name,
+.midi-landscape .voice-seat:not(.host-seat) .seat-label {
+  display: none;
+}
+.midi-landscape .voice-seat.board-seat .seat-circle {
+  color: var(--learner);
+}
+.midi-landscape .board-badge {
+  font-size: 8px;
+  padding: 1px 3px;
+  top: -7px;
+}
+.midi-landscape .shared-piano {
+  grid-area: piano;
+  align-self: stretch;
+  margin: 3px 0 0;
+  padding: 3px 0 0;
+  grid-template-columns: minmax(195px, 0.72fr) minmax(0, 1.45fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 4px 18px;
+  min-height: 0;
+}
+.midi-landscape .piano-bed {
+  padding: 6px 4px;
+  border-radius: 10px;
+}
+.midi-landscape .piano-heading h2 {
+  font-size: 14px;
+}
+.midi-landscape .piano-range {
+  font-size: 11px;
+}
+.midi-landscape .piano-navigation button {
+  height: 34px;
+}
+.midi-landscape .piano-legend {
+  gap: 7px;
+  font-size: 11px;
+}
+.midi-landscape .piano-key kbd {
+  display: none;
+}
+.midi-landscape .piano-key.natural {
+  font-size: 13px;
+}
+.midi-landscape .piano-caption {
+  font-size: 11px;
+  min-height: 14px;
+  line-height: 1.2;
+}
+.midi-landscape #room-chat {
+  position: absolute;
+  inset: 4px 5px 4px auto;
+  width: min(350px, 70%);
+  z-index: 4;
+}
+.midi-landscape .room-chat {
+  position: absolute;
+  height: 100%;
+  border-radius: 16px;
+}
+.midi-landscape .chat-heading {
+  padding: 6px 14px;
+}
+.midi-landscape .chat-log {
+  padding: 8px 14px;
+}
+.midi-landscape .room-chat form {
+  padding: 8px;
+}
+@container (width < 850px) {
+  .midi-landscape .voice-stage .invite-people svg,
+  .midi-landscape .room-controls .exit-room svg,
+  .midi-landscape .piano-heading h2 svg {
+    display: none;
+  }
+  .midi-landscape .shared-piano {
+    grid-template-columns: 47% 1fr;
+    gap: 4px 12px;
+  }
+}
+@container (width < 660px) {
+  .midi-landscape .voice-title h1 {
+    font-size: 12px;
+  }
+  .midi-landscape .room-management,
+  .midi-landscape .room-dock-identity,
+  .midi-landscape .room-controls {
+    gap: 4px;
+  }
+  .midi-landscape .voice-stage button:is(.primary, .room-action) {
+    min-width: 32px;
+    padding-inline: 6px;
+    font-size: 11px;
+  }
+  .midi-landscape .voice-stage .room-dock-identity .primary svg,
+  .midi-landscape .host-seat .speaker-name strong,
+  .midi-landscape .room-mode svg:first-child,
+  .midi-landscape .piano-heading h2 {
+    display: none;
+  }
+  .midi-landscape .room-mode:has(select) {
+    font-size: 11px;
+    padding-inline: 7px;
+  }
+  .midi-landscape .stage-total {
+    margin-left: 0;
+  }
+}
+@container (height < 357px) {
+  .midi-landscape .piano-caption {
+    display: none;
+  }
+  .midi-landscape .piano-key.sharp {
+    padding-bottom: 7px;
+  }
+}
+@container (height < 300px) {
+  .midi-landscape .voice-stage .room-action,
+  .midi-landscape .voice-stage button.primary {
+    min-height: 30px;
+  }
+  .midi-landscape .piano-key.natural {
+    padding-bottom: 6px;
+  }
+}

@@ -881,8 +881,11 @@ async function swipePiano(page: Page) {
   const bed = page.locator('.piano-window')
   await bed.scrollIntoViewIfNeeded()
   const rect = (await bed.boundingBox())!
+  const turned = (await page.locator('.midi-turned').count()) > 0
   const points = (fraction: number) => [
-    { x: rect.x + rect.width * fraction, y: rect.y + rect.height * 0.8 },
+    turned
+      ? { x: rect.x + rect.width * 0.2, y: rect.y + rect.height * fraction }
+      : { x: rect.x + rect.width * fraction, y: rect.y + rect.height * 0.8 },
   ]
   const device = await page.context().newCDPSession(page)
   try {
@@ -902,7 +905,10 @@ test('piano room and chill room center the host above two rows of four guests', 
   await expect(mode(page)).toHaveValue('chill')
   for (const [width, height] of [
     [1100, 840],
+    [1440, 900],
     [390, 844],
+    [844, 390],
+    [568, 320],
     [320, 568],
   ]) {
     await page.setViewportSize({ width, height })
@@ -911,10 +917,26 @@ test('piano room and chill room center the host above two rows of four guests', 
       await expect(page.locator('.board-seat')).toHaveCount(selected === 'piano' ? 1 : 0)
       await expect(page.locator('.host-seat')).toContainText('Host')
       await expect(page.locator('.empty-seat')).toHaveCount(8)
-      const points = await page.locator('.seat-grid .seat-circle').evaluateAll((elements) =>
+      const phone = Math.min(width, height) < 600
+      const compact = selected === 'piano' && phone
+      await expect(page.locator('.midi-landscape')).toHaveCount(compact ? 1 : 0)
+      await expect(page.locator('.midi-turned')).toHaveCount(compact && height > width ? 1 : 0)
+      if (selected === 'piano') {
+        const length = await page.locator('.piano-window').evaluate((el) => el.clientWidth)
+        expect(length).toBeGreaterThan(Math.max(width, height) * 0.9)
+        await expect(page.locator('.natural[tabindex="0"]')).toHaveCount(Math.floor(length / 46))
+        if (phone) {
+          await expect(page.locator('.exit-room')).toBeInViewport({ ratio: 0.99 })
+          expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(height)
+        }
+      }
+      // Measure the seat, since the circle inside lifts on hover.
+      const points = await page.locator('.seat-grid .voice-seat').evaluateAll((elements) =>
         elements.map((el) => {
           const rect = el.getBoundingClientRect()
-          return { x: rect.left + rect.width / 2, y: rect.top }
+          const x = rect.left + rect.width / 2
+          const y = rect.top + rect.height / 2
+          return el.closest('.midi-turned') ? { x: y, y: -x } : { x, y }
         }),
       )
       expect(points).toHaveLength(9)
@@ -977,6 +999,7 @@ test('piano room shares chords, protects OnBoard controls and clears notes on st
     await host.keyboard.down('c')
     await expect(pianoKey(learner, 'E4')).toHaveAttribute('data-player', 'host')
     await action(learner, 'Lower octave')
+    await expect(scroll(host)).toHaveValue(await scroll(learner).inputValue())
     await expect.poll(async () => Number(await scroll(host).inputValue())).toBeLessThan(2000)
     const shared = await scroll(host).inputValue()
     // A late joiner gets the shared position and currently held keys.
@@ -1040,7 +1063,8 @@ test('piano room shares chords, protects OnBoard controls and clears notes on st
     await expect(scroll(learner)).toHaveValue(await scroll(observer).inputValue())
     await action(observer, 'Return to middle C')
     await expect(scroll(host)).toHaveValue('2000')
-    await pianoKey(observer, 'C4').tap({ position: { x: 15, y: 105 } })
+    const white = (await pianoKey(observer, 'C4').boundingBox())!
+    await observer.touchscreen.tap(white.x + white.width * 0.2, white.y + white.height / 2)
     await noteSound(host)
     await seatAction(observer, 'Leave seat')
     await learner.getByRole('button', { name: 'Take OnBoard seat' }).click()
@@ -1239,8 +1263,9 @@ test('Midi fun room on a phone gives each rapid tap its own attack', async ({ br
     const key = pianoKey(phone, 'C4')
     await expect(key).toBeInViewport({ ratio: 0.99 })
     const rect = (await key.boundingBox())!
-    expect(rect.width).toBeGreaterThan(44)
-    expect(rect.height).toBeGreaterThan(140)
+    expect(rect.width).toBeGreaterThan(140)
+    expect(rect.height).toBeGreaterThan(44)
+    await expect(phone.locator('.natural[tabindex="0"]')).toHaveCount(17)
     // Count audio starts. A short press can remain highlighted until the next
     // one, so visual feedback alone doesn't tell us whether every tap sounded.
     await phone.evaluate(() => {
@@ -1251,7 +1276,7 @@ test('Midi fun room on a phone gives each rapid tap its own attack', async ({ br
         start.call(this, when)
       }
     })
-    const tap = () => phone.touchscreen.tap(rect.x + rect.width * 0.5, rect.y + rect.height * 0.8)
+    const tap = () => phone.touchscreen.tap(rect.x + rect.width * 0.2, rect.y + rect.height * 0.5)
     await tap()
     const first = await phone.evaluate(() => window.testVoice.attacks!)
     expect(first).toBeGreaterThan(0)
@@ -1264,6 +1289,17 @@ test('Midi fun room on a phone gives each rapid tap its own attack', async ({ br
     await expect(phone.locator('.my-seat')).toHaveAttribute('data-status', 'Muted')
     await pianoKey(phone, 'C♯4').tap()
     await noteSound(phone)
+    await phone.getByRole('button', { name: 'Use portrait layout' }).tap()
+    await expect(phone.locator('.midi-landscape')).toHaveCount(0)
+    await expect(phone.locator('.natural[tabindex="0"]')).toHaveCount(7)
+    await phone.getByRole('button', { name: 'Use landscape layout' }).tap()
+    await expect(phone.locator('.midi-turned')).toHaveCount(1)
+    await phone.setViewportSize({ width: 844, height: 390 })
+    await expect(phone.locator('.midi-turned')).toHaveCount(0)
+    await expect(phone.locator('.natural[tabindex="0"]')).toHaveCount(17)
+    await expect(key).toBeInViewport({ ratio: 0.99 })
+    await mode(phone).selectOption('chill')
+    await expect(phone.locator('.midi-landscape')).toHaveCount(0)
     await exitRoom(phone, 'Exit')
   } finally {
     await phone.close()

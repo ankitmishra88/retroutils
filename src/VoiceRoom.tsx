@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import {
   AudioLines,
@@ -22,6 +22,7 @@ import {
   Piano,
   Plus,
   Radio,
+  RotateCw,
   ShieldCheck,
   Unlock,
   UserMinus,
@@ -53,6 +54,7 @@ import RoomPiano, { RoomMode } from './RoomPiano'
 import './voice.css'
 import './lobby.css'
 import './profile.css'
+import './midi-layout.css'
 
 function Invite({ link, close, privateRoom }: { link: string; close: () => void; privateRoom: boolean }) {
   const [copied, setCopied] = useState<'done' | 'manual'>()
@@ -163,6 +165,24 @@ function RenameRoom({
   )
 }
 
+// Use the longer dimension on phones, including when the OS keeps the
+// browser upright. The layout is local to this participant and this room.
+const portraitPhone = matchMedia('(orientation: portrait) and (max-width: 599px) and (min-height: 480px)')
+const shortLandscape = matchMedia(
+  '(orientation: landscape) and (max-height: 599px) and (min-width: 480px)',
+)
+function watchShape(update: () => void) {
+  portraitPhone.addEventListener('change', update)
+  shortLandscape.addEventListener('change', update)
+  return () => {
+    portraitPhone.removeEventListener('change', update)
+    shortLandscape.removeEventListener('change', update)
+  }
+}
+function roomShape() {
+  return portraitPhone.matches ? 'portrait' : shortLandscape.matches ? 'landscape' : 'normal'
+}
+
 type Modal =
   'invite' | 'people' | 'end' | 'rename' | 'self' | { from: number; to: number; board: boolean }
 function LiveRoom({
@@ -177,6 +197,11 @@ function LiveRoom({
   leave: (end?: boolean) => void
 }) {
   const [modal, setModal] = useState<Modal>()
+  const piano = view.onBoard !== undefined
+  const shape = useSyncExternalStore(watchShape, roomShape)
+  const [upright, setUpright] = useState(false)
+  const turned = piano && shape === 'portrait' && !upright
+  const compact = piano && (turned || shape === 'landscape')
   useEffect(() => {
     // On phones the lobby's create button is below the first screen.
     window.scrollTo({ top: 0 })
@@ -191,16 +216,15 @@ function LiveRoom({
   }
   const showChat = () => {
     setChatOpen(true)
-    if (!matchMedia('(min-width: 1010px)').matches)
+    if (!compact && !matchMedia('(min-width: 1010px)').matches)
       requestAnimationFrame(() =>
         document.getElementById('room-chat')?.scrollIntoView({ block: 'nearest' }),
       )
   }
   const self = members.find((m) => m.id === me)!
   const host = members[0].id
-  const piano = view.onBoard !== undefined
   useEffect(() => {
-    if (!piano) return
+    if (!piano || compact) return
     // On short screens the sticky controls can cover the bottom of the keys.
     const frame = requestAnimationFrame(() => {
       const keys = document.querySelector('.shared-piano')?.getBoundingClientRect()
@@ -208,7 +232,7 @@ function LiveRoom({
       if (keys && dock && keys.bottom > dock.top) window.scrollBy(0, keys.bottom - dock.top + 6)
     })
     return () => cancelAnimationFrame(frame)
-  }, [piano])
+  }, [piano, compact])
   const free =
     session.host && self.seat === null
       ? hostSeat
@@ -228,10 +252,58 @@ function LiveRoom({
     seat === hostSeat ? 'the host seat' : seat === view.onBoard ? 'OnBoard' : 'seat ' + (seat + 1)
   const name = (id: number) => view.profiles[id]?.name ?? nickname(id)
   const who = (id: number) => (id === me ? 'You' : name(id))
+  const chatButton = view.chat && (
+    <button
+      className="room-action chat-toggle"
+      aria-controls="room-chat"
+      aria-expanded={chatOpen}
+      onClick={chatOpen ? hideChat : showChat}
+    >
+      <MessageCircle size={16} />
+      Chat
+      {!chatOpen && unread > 0 && (
+        <span aria-label={unread + (unread === 1 ? ' new message' : ' new messages')}>
+          {unread > 99 ? '99+' : unread}
+        </span>
+      )}
+    </button>
+  )
+  const takeButton =
+    !seated &&
+    (requesting !== null ? (
+      <button className="room-action" onClick={() => session.stand()}>
+        <X size={16} />
+        Cancel
+      </button>
+    ) : (
+      <button
+        className="primary"
+        disabled={free === undefined}
+        onClick={() => free !== undefined && void session.take(free)}
+      >
+        <Mic size={18} />
+        {free === undefined ? 'Seats full' : 'Take a seat'}
+      </button>
+    ))
+  const turnButton = piano && shape === 'portrait' && (
+    <button
+      type="button"
+      className="room-action turn-room"
+      title={turned ? 'Use portrait layout' : 'Use landscape layout'}
+      aria-label={turned ? 'Use portrait layout' : 'Use landscape layout'}
+      onClick={() => setUpright(!upright)}
+    >
+      <RotateCw size={17} />
+    </button>
+  )
   return (
     <main
       className={
-        'voice-live' + (view.chat && chatOpen ? ' with-chat' : '') + (piano ? ' piano-room' : '')
+        'voice-live' +
+        (view.chat && chatOpen ? ' with-chat' : '') +
+        (piano ? ' piano-room' : '') +
+        (compact ? ' midi-landscape' : '') +
+        (turned ? ' midi-turned' : '')
       }
     >
       <div className="room-columns">
@@ -257,7 +329,7 @@ function LiveRoom({
                 </button>
               )}
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="room-management flex shrink-0 items-center gap-2">
               <button
                 className="room-action"
                 aria-label="People in room"
@@ -290,56 +362,52 @@ function LiveRoom({
             </div>
           </div>
           <div className="room-privacy-bar">
-            {view.privateRoom ? (
-              <>
-                <Lock size={14} />
-                Private · Invite only
-              </>
-            ) : (
-              <>
-                <Globe2 size={14} />
-                Public
-                {session.host &&
-                  !locked &&
-                  !view.offline &&
-                  (view.listing === 'live'
-                    ? ' · Listed on homepage'
-                    : view.listing === 'connecting'
-                      ? ' · Connecting to homepage…'
-                      : ' · Listing unavailable. Use Invite to share.')}
-              </>
+            <span className="room-privacy-info">
+              {view.privateRoom ? (
+                <>
+                  <Lock size={14} />
+                  Private{!compact && ' · Invite only'}
+                </>
+              ) : (
+                <>
+                  <Globe2 size={14} />
+                  Public
+                  {!compact &&
+                    session.host &&
+                    !locked &&
+                    !view.offline &&
+                    (view.listing === 'live'
+                      ? ' · Listed on homepage'
+                      : view.listing === 'connecting'
+                        ? ' · Connecting to homepage…'
+                        : ' · Listing unavailable. Use Invite to share.')}
+                </>
+              )}
+              {compact && (
+                <span className="stage-total">
+                  <Mic size={13} />
+                  {members.length - listeners.length}/{seats}
+                </span>
+              )}
+            </span>
+            {!compact && chatButton}
+          </div>
+          <div className="room-alerts">
+            {(locked || view.offline) && (
+              <p role="status" className="room-notice">
+                {view.offline
+                  ? 'Reconnecting the room link. Current participants can keep talking.'
+                  : 'Room locked. New people cannot join.'}
+              </p>
             )}
-            {view.chat && (
-              <button
-                className="room-action chat-toggle"
-                aria-controls="room-chat"
-                aria-expanded={chatOpen}
-                onClick={chatOpen ? hideChat : showChat}
-              >
-                <MessageCircle size={16} />
-                Chat
-                {!chatOpen && unread > 0 && (
-                  <span aria-label={unread + (unread === 1 ? ' new message' : ' new messages')}>
-                    {unread > 99 ? '99+' : unread}
-                  </span>
-                )}
-              </button>
+            {view.missing > 0 && (
+              <p role="status" className="room-notice">
+                Connecting to {view.missing} {view.missing === 1 ? 'person' : 'people'}. Some messages or
+                voices may be delayed.
+              </p>
             )}
           </div>
-          {(locked || view.offline) && (
-            <p role="status" className="room-notice">
-              {view.offline
-                ? 'Reconnecting the room link. Current participants can keep talking.'
-                : 'Room locked. New people cannot join.'}
-            </p>
-          )}
-          {view.missing > 0 && (
-            <p role="status" className="room-notice">
-              Connecting to {view.missing} {view.missing === 1 ? 'person' : 'people'}. Some messages or
-              voices may be delayed.
-            </p>
-          )}
-          <div className="voice-section">
+          <div className="voice-section speakers">
             <div className="voice-label">
               <h2>
                 <Mic size={17} /> Speakers
@@ -393,7 +461,7 @@ function LiveRoom({
                           <Plus size={24} />
                         )}
                       </span>
-                      <span>{label}</span>
+                      <span className="seat-label">{label}</span>
                     </button>
                   )
                 const talking = !person.muted && view.speaking.includes(person.id)
@@ -470,7 +538,7 @@ function LiveRoom({
               {!listeners.length && <span className="muted">No listeners yet</span>}
             </div>
           </div>
-          {piano && <RoomPiano view={view} session={session} />}
+          {piano && <RoomPiano view={view} session={session} turned={turned} />}
           <div
             className={view.paused || view.warning || requesting !== null ? 'room-feedback' : 'sr-only'}
             role="status"
@@ -500,8 +568,13 @@ function LiveRoom({
             )}
           </div>
           <div className="room-dock">
-            {profileButton}
+            <div className="room-dock-identity">
+              {profileButton}
+              {turnButton}
+              {compact && takeButton}
+            </div>
             <div className="room-controls">
+              {compact && chatButton}
               <button
                 className="room-action"
                 title={view.listening ? 'Silence room audio' : 'Play room audio'}
@@ -510,22 +583,7 @@ function LiveRoom({
               >
                 {view.listening ? <Volume2 size={18} /> : <VolumeX size={18} />}
               </button>
-              {!seated &&
-                (requesting !== null ? (
-                  <button className="room-action" onClick={() => session.stand()}>
-                    <X size={16} />
-                    Cancel
-                  </button>
-                ) : (
-                  <button
-                    className="primary"
-                    disabled={free === undefined}
-                    onClick={() => free !== undefined && void session.take(free)}
-                  >
-                    <Mic size={18} />
-                    {free === undefined ? 'Seats full' : 'Take a seat'}
-                  </button>
-                ))}
+              {!compact && takeButton}
               <button className="room-action exit-room" title="Exit to homepage" onClick={() => leave()}>
                 <LogOut size={17} />
                 <span>Exit</span>

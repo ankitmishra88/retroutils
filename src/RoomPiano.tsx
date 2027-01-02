@@ -1,13 +1,12 @@
-import { memo, useEffect, useRef, useSyncExternalStore, type PointerEvent } from 'react'
+import { memo, useEffect, useRef, useLayoutEffect, useState, type PointerEvent } from 'react'
 import { AudioLines, ChevronDown, ChevronLeft, ChevronRight, Piano, RotateCcw } from 'lucide-react'
 import {
   keyboard,
   keyNames,
   whites,
-  windowKeys,
-  phoneKeys,
-  phonePosition,
-  phoneWindow,
+  visibleKeys,
+  pianoPosition,
+  pianoWindow,
   rightEdge,
   clampOffset,
   initialOffset,
@@ -15,12 +14,6 @@ import {
 } from './voice/piano'
 import type { RoomSession, RoomView } from './voice/session'
 import './piano.css'
-
-const narrow = window.matchMedia('(max-width: 599px)')
-function watchWidth(update: () => void) {
-  narrow.addEventListener('change', update)
-  return () => narrow.removeEventListener('change', update)
-}
 
 export function RoomMode({
   piano,
@@ -105,7 +98,15 @@ function noteAt(target: EventTarget | null) {
   return key ? Number(key.dataset.midi) : undefined
 }
 
-export default function RoomPiano({ view, session }: { view: RoomView; session: RoomSession }) {
+export default function RoomPiano({
+  view,
+  session,
+  turned,
+}: {
+  view: RoomView
+  session: RoomSession
+  turned: boolean
+}) {
   const board = view.members.find((m) => m.seat === view.onBoard)
   const allowed = session.host || board?.id === view.me
   const leader = view.members[0].id
@@ -115,17 +116,27 @@ export default function RoomPiano({ view, session }: { view: RoomView; session: 
   const releases = useRef(new Map<number, number>())
   const position = useRef(view.pianoOffset)
   position.current = view.pianoOffset
-  const phone = useSyncExternalStore(watchWidth, () => narrow.matches)
-  const count = phone ? phoneKeys : windowKeys
+  const [count, setCount] = useState(7)
+  useLayoutEffect(() => {
+    const bed = keys.current!
+    // clientWidth follows the keyboard's long axis even when the room is
+    // turned in portrait. It also accounts for safe areas and the chat panel.
+    const measure = () => setCount(visibleKeys(bed.clientWidth))
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(bed)
+    return () => observer.disconnect()
+  }, [])
+  const travel = count === whites.length ? 0 : (count * rightEdge) / (whites.length - count)
   const active = session.host
     ? [...view.boardKeys, ...view.hostKeys]
     : [...view.hostKeys, ...view.boardKeys]
-  const first = phone ? phoneWindow(view.pianoOffset, active) : Math.round(view.pianoOffset / 100)
+  const first = pianoWindow(view.pianoOffset, count, active)
   const range = whites[first].name + ' – ' + whites[first + count - 1].name
-  const offset = phone ? first * 100 : view.pianoOffset
+  const offset = first * 100
 
   function shift(offset: number) {
-    if (!allowed) return
+    if (!allowed || !travel) return
     position.current = clampOffset(offset)
     session.scrollPiano(position.current)
   }
@@ -148,10 +159,10 @@ export default function RoomPiano({ view, session }: { view: RoomView; session: 
     if (!allowed) return
     const bed = keys.current!
     function wheel(e: WheelEvent) {
-      if (e.ctrlKey || (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX))) return
+      if (e.ctrlKey || (!turned && !e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX))) return
       e.preventDefault()
       const delta = e.deltaX || e.deltaY
-      const scale = e.deltaMode === 0 ? (count * 100) / bed.clientWidth : 100
+      const scale = e.deltaMode === 0 ? travel / bed.clientWidth : travel / count
       shift(position.current + delta * scale)
     }
     const release = () => {
@@ -178,8 +189,9 @@ export default function RoomPiano({ view, session }: { view: RoomView; session: 
       e.preventDefault()
       // A shortcut outside the shared window moves the piano for the room.
       const index = whites.findIndex((k) => k.midi >= key.midi)
-      if (index * 100 < position.current + 50 || index * 100 > position.current + (windowKeys - 1) * 100)
-        shift((index - 3) * 100)
+      const start = pianoWindow(position.current, count, [])
+      if (index - Number(key.black) < start || index >= start + count)
+        shift(pianoPosition(index - Math.floor(count / 2), count))
       input('key-' + e.code, key.midi)
     }
     const lift = (event: KeyboardEvent) => input('key-' + event.code)
@@ -196,7 +208,7 @@ export default function RoomPiano({ view, session }: { view: RoomView; session: 
       document.removeEventListener('visibilitychange', release)
       release()
     }
-  }, [allowed, leader, session, count])
+  }, [allowed, leader, session, count, turned])
 
   function down(event: PointerEvent<HTMLDivElement>) {
     const midi = noteAt(event.target)
@@ -206,7 +218,7 @@ export default function RoomPiano({ view, session }: { view: RoomView; session: 
     event.currentTarget.setPointerCapture(id)
     if (event.pointerType === 'touch')
       touches.current.set(id, {
-        start: event.clientX,
+        start: turned ? event.clientY : event.clientX,
         offset: position.current,
         time: performance.now(),
         dragging: false,
@@ -218,11 +230,10 @@ export default function RoomPiano({ view, session }: { view: RoomView; session: 
     if (!allowed || !event.currentTarget.hasPointerCapture(id)) return
     const touch = touches.current.get(id)
     if (touch) {
-      const pixels = touch.start - event.clientX
+      const pixels = touch.start - (turned ? event.clientY : event.clientX)
       if (!touch.dragging && (touches.current.size > 1 || Math.abs(pixels) < 22)) return
       touch.dragging = true
       input('pointer-' + id)
-      const travel = (count * rightEdge) / (whites.length - count)
       shift(touch.offset + (pixels * travel) / event.currentTarget.clientWidth)
       return
     }
@@ -301,13 +312,13 @@ export default function RoomPiano({ view, session }: { view: RoomView; session: 
           </div>
         </div>
       </div>
-      <div className="piano-navigation">
+      <div className="piano-navigation" hidden={!travel}>
         <button
           type="button"
           aria-label="Lower octave"
           title="Lower octave"
-          disabled={!allowed || view.pianoOffset === 0}
-          onClick={() => shift(phone ? phonePosition(first - 7) : position.current - 700)}
+          disabled={!allowed || first === 0}
+          onClick={() => shift(pianoPosition(first - 7, count))}
         >
           <ChevronLeft size={18} />
         </button>
@@ -319,15 +330,20 @@ export default function RoomPiano({ view, session }: { view: RoomView; session: 
           max={rightEdge}
           step={1}
           value={view.pianoOffset}
-          disabled={!allowed}
+          disabled={!allowed || !travel}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+            e.preventDefault()
+            shift(pianoPosition(first + (e.key === 'ArrowRight' ? 1 : -1), count))
+          }}
           onChange={(e) => shift(e.currentTarget.valueAsNumber)}
         />
         <button
           type="button"
           aria-label="Higher octave"
           title="Higher octave"
-          disabled={!allowed || view.pianoOffset === rightEdge}
-          onClick={() => shift(phone ? phonePosition(first + 7) : position.current + 700)}
+          disabled={!allowed || first + count === whites.length}
+          onClick={() => shift(pianoPosition(first + 7, count))}
         >
           <ChevronRight size={18} />
         </button>
@@ -354,7 +370,7 @@ export default function RoomPiano({ view, session }: { view: RoomView; session: 
           </>
         ) : allowed ? (
           <span>
-            Tap to play. Swipe to scroll for everyone.
+            Tap to play.{travel > 0 && ' Swipe to scroll for everyone.'}
             <span className="desktop-hint"> Play with Z–M and Q–I.</span>
           </span>
         ) : (

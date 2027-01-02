@@ -14,13 +14,15 @@ export const keyboard = Array.from({ length: 88 }, (_, index) => {
   }
 })
 
-// The shared position is expressed in hundredths of a full-size white key.
-// Phones magnify one octave within this window without moving other players.
+// The shared range stays compatible with existing rooms. Each screen maps
+// that same position onto its own number of whole, playable white keys.
 export const whites = keyboard.filter((k) => !k.black)
-export const windowKeys = 12
-export const phoneKeys = 7
-export const rightEdge = (whites.length - windowKeys) * 100
-export const initialOffset = (whites.findIndex((k) => k.midi === 60) - 3) * 100
+export const rightEdge = 4000
+export const initialOffset = rightEdge / 2
+export function visibleKeys(width: number) {
+  return Math.max(7, Math.min(whites.length, Math.floor(width / 46)))
+}
+
 export function validOffset(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= rightEdge
 }
@@ -33,25 +35,22 @@ export function clampOffset(value: number) {
 export type Keys = readonly number[]
 export const silent: Keys = []
 
-export function phoneWindow(offset: number, played: Keys) {
-  const limit = whites.length - phoneKeys
-  const start = Math.round((offset * limit) / rightEdge)
-  // Always show whole white keys. Follow notes played on the wider desktop
-  // keyboard, including both surrounding white keys for an accidental.
-  const left = Math.floor(offset / 100)
-  const right = Math.min(whites.length - 1, left + windowKeys - 1)
-  let first = start
+export function pianoWindow(offset: number, count: number, played: Keys) {
+  const limit = whites.length - count
+  let first = Math.round((offset * limit) / rightEdge)
+  // A note played on a wider keyboard may be outside this window. Include
+  // both adjacent whites for a black key so it never lands on the edge.
   for (const note of played) {
-    if (note < whites[left].midi || note > whites[right].midi) continue
-    const index = whites.findIndex((k) => k.midi >= note)
+    const index = whites.findIndex((key) => key.midi >= note)
     first = Math.min(first, whites[index].midi === note ? index : index - 1)
-    first = Math.max(first, index - phoneKeys + 1)
+    first = Math.max(first, index - count + 1)
   }
   return first
 }
 
-export function phonePosition(first: number) {
-  return clampOffset((first * rightEdge) / (whites.length - phoneKeys))
+export function pianoPosition(first: number, count: number) {
+  if (count === whites.length) return initialOffset
+  return clampOffset((first * rightEdge) / (whites.length - count))
 }
 export function validKeys(notes: unknown): notes is Keys {
   return (

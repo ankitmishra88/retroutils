@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest'
 import {
-  phoneWindow,
-  phonePosition,
+  pianoWindow,
+  visibleKeys,
+  pianoPosition,
   clampOffset,
   initialOffset,
   keyboard,
@@ -96,11 +97,17 @@ it('remembers a piano room and keeps existing devices in chill mode', () => {
   expect(readRoom({ ...room, piano: 'yes' })?.piano).toBeFalsy()
 })
 
-it('magnifies a full octave on phones and keeps the keys at both ends playable', () => {
-  expect(phoneWindow(initialOffset, [])).toBe(23)
-  expect(phoneWindow(0, [21])).toBe(0)
-  expect(phoneWindow(rightEdge, [108])).toBe(45)
-  expect(phoneWindow(initialOffset, [55])).toBe(20)
-  expect(phoneWindow(initialOffset, [72])).toBe(24)
-  for (let i = 0; i <= 45; i++) expect(phoneWindow(phonePosition(i), [])).toBe(i)
+it('scales the shared range from one octave through the full keyboard', () => {
+  expect(visibleKeys(320)).toBe(7)
+  expect(visibleKeys(810)).toBe(17)
+  expect(visibleKeys(1360)).toBe(29)
+  expect(visibleKeys(3000)).toBe(52)
+  expect(pianoWindow(initialOffset, 7, [])).toBe(23)
+  expect(pianoWindow(initialOffset, 7, [55])).toBe(20)
+  expect(pianoWindow(initialOffset, 7, [72])).toBe(24)
+  for (const count of [7, 11, 17, 28, 41, 52]) {
+    expect(pianoWindow(0, count, [21])).toBe(0)
+    expect(pianoWindow(rightEdge, count, [108])).toBe(52 - count)
+    for (let i = 0; i <= 52 - count; i++) expect(pianoWindow(pianoPosition(i, count), count, [])).toBe(i)
+  }
 })

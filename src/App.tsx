@@ -564,6 +564,10 @@ function App() {
               follow the highlighted keys. Purple shows the host and teal shows OnBoard.
             </p>
             <p>
+              On phones, the piano opens along the long edge of the screen. Hold your phone sideways to
+              play, or tap the rotate button beside your profile to use portrait mode.
+            </p>
+            <p>
               Tap or hold a key to play. Swipe or drag the slider to scroll the 88 keys for everyone. Only
               the host and OnBoard player can scroll. Select C4 to return to the middle. Playing works
               with your microphone off. The speaker button controls both voices and piano on your device.

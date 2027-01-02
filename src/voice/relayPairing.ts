@@ -5,6 +5,7 @@ import { v2 as nip44 } from 'nostr-tools/nip44'
 import { makeSecret, validSecret } from '../share/channel'
 import { directRTC } from '../share/peer'
 import { Feed, relayEvent, type RelayScope } from './feed'
+import { roomProtocol } from './stage'
 
 export type ConnectFailure = 'missing' | 'offline' | 'direct'
 interface Callbacks {
@@ -90,7 +91,7 @@ export class RelayPairing {
   online = false
 
   static async listen(invite: string, callbacks: Callbacks) {
-    const input = new TextEncoder().encode('voice-pair/v1/' + invite)
+    const input = new TextEncoder().encode(`voice-pair/v${roomProtocol}/` + invite)
     const key = new Uint8Array(await crypto.subtle.digest('SHA-256', input))
     return new RelayPairing(key, callbacks)
   }

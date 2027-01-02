@@ -50,7 +50,7 @@ it('ignores malformed rooms, invisible control characters and impossible counts'
     { started: 1001 },
     { people: -1 },
     { speaking: 3 },
-    { people: 10, speaking: 9 },
+    { people: 10, speaking: 10 },
   ]) {
     expect(list.receive('host', { ...room, ...field }, 1001)).toBe(false)
   }

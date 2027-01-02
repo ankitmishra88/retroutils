@@ -1,3 +1,5 @@
+import { PianoSound, type Keys } from './piano'
+
 // Only the host creates outputs. Each guest gets a separate mix excluding
 // their own voice. Muting local playback never mutes a forwarded stream.
 interface Input {
@@ -15,6 +17,7 @@ export class AudioRoom {
   private inputs = new Map<number, Input>()
   private outputs = new Map<number, MediaStreamAudioDestinationNode>()
   private samples = new Float32Array(512)
+  private instrument?: PianoSound
 
   constructor() {
     // Keep the local analyser in the active audio graph without playing
@@ -68,6 +71,13 @@ export class AudioRoom {
 
   listen(on: boolean) {
     this.monitor.gain.value = on ? 1 : 0
+  }
+
+  piano(host: Keys, board: Keys) {
+    // The keyboard shares the local speaker control. Never re-send it
+    // through the host's microphone mixes.
+    this.instrument ??= new PianoSound(this.context, this.monitor)
+    this.instrument.update(host, board)
   }
 
   speaking() {

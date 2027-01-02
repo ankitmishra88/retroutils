@@ -18,6 +18,7 @@ import {
   Mic,
   MicOff,
   Pencil,
+  Piano,
   Plus,
   Radio,
   ShieldCheck,
@@ -32,7 +33,7 @@ import { Dialog } from './Dialog'
 import { validSecret } from './share/channel'
 import { RoomSession, type RoomView } from './voice/session'
 import { reserveRoom } from './voice/roomSlot'
-import { nickname, seats } from './voice/stage'
+import { guestSeats, hostSeat, nickname, seats } from './voice/stage'
 import { roomTitle, titleLimit } from './voice/directory'
 import Lobby from './Lobby'
 import { Avatar } from './Avatar'
@@ -47,6 +48,7 @@ import {
 } from './voice/profile'
 import type { ReactNode } from 'react'
 import RoomChat from './RoomChat'
+import RoomPiano, { RoomMode } from './RoomPiano'
 import './voice.css'
 import './lobby.css'
 import './profile.css'
@@ -194,14 +196,31 @@ function LiveRoom({
   }
   const self = members.find((m) => m.id === me)!
   const host = members[0].id
-  const free = Array.from({ length: seats }, (_, i) => i).find((i) => !members.some((m) => m.seat === i))
+  const piano = view.onBoard !== undefined
+  useEffect(() => {
+    if (!piano) return
+    // On short screens the sticky controls can cover the bottom of the keys.
+    const frame = requestAnimationFrame(() => {
+      const keys = document.querySelector('.piano-navigation')?.getBoundingClientRect()
+      const dock = document.querySelector('.room-dock')?.getBoundingClientRect()
+      if (keys && dock && keys.bottom > dock.top) window.scrollBy(0, keys.bottom - dock.top + 28)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [piano])
+  const free = Array.from({ length: guestSeats }, (_, i) => i).find(
+    (i) => i !== view.onBoard && !members.some((m) => m.seat === i),
+  )
   const listeners = members.filter((m) => m.seat === null)
   const seated = self.seat !== null
   const close = () => setModal(undefined)
   const name = (id: number) => view.profiles[id]?.name ?? nickname(id)
   const who = (id: number) => (id === me ? 'You' : name(id))
   return (
-    <main className={'voice-live' + (view.chat && chatOpen ? ' with-chat' : '')}>
+    <main
+      className={
+        'voice-live' + (view.chat && chatOpen ? ' with-chat' : '') + (piano ? ' piano-room' : '')
+      }
+    >
       <div className="room-columns">
         <section className="voice-stage">
           <div className="voice-bar">
@@ -315,27 +334,36 @@ function LiveRoom({
               <span>
                 {members.length - listeners.length} / {seats}
               </span>
+              <RoomMode
+                piano={piano}
+                change={session.host ? (enabled) => session.setPiano(enabled) : undefined}
+              />
             </div>
             <div className="seat-grid">
-              {Array.from({ length: seats }, (_, i) => {
+              {Array.from({ length: seats }, (_, index) => {
+                const i = index === 0 ? hostSeat : index - 1
                 const person = members.find((m) => m.seat === i)
+                const board = i === view.onBoard
+                const label = i === hostSeat ? 'Host' : board ? 'OnBoard' : 'Seat ' + (i + 1)
                 if (!person)
                   return (
                     <button
                       key={i}
-                      className="voice-seat empty-seat"
-                      aria-label={'Take seat ' + (i + 1)}
+                      className={'voice-seat empty-seat' + (board ? ' board-seat' : '')}
+                      aria-label={board ? 'Take OnBoard seat' : 'Take seat ' + (i + 1)}
                       disabled={seated || requesting !== null}
                       onClick={() => void session.take(i)}
                     >
                       <span className="seat-circle">
                         {requesting === i ? (
                           <LoaderCircle size={23} className="animate-spin" />
+                        ) : board ? (
+                          <Piano size={24} />
                         ) : (
                           <Plus size={24} />
                         )}
                       </span>
-                      <span>Seat {i + 1}</span>
+                      <span>{label}</span>
                     </button>
                   )
                 const talking = !person.muted && view.speaking.includes(person.id)
@@ -343,13 +371,18 @@ function LiveRoom({
                 return (
                   <div
                     key={i}
-                    data-seat={i + 1}
+                    data-seat={i === hostSeat ? 'host' : i + 1}
                     data-status={status}
-                    className={'voice-seat occupied ' + (talking ? 'speaking' : '')}
-                    aria-label={'Seat ' + (i + 1) + ', ' + who(person.id) + ', ' + status}
+                    className={
+                      'voice-seat occupied ' +
+                      (talking ? 'speaking ' : '') +
+                      (board ? 'board-seat' : i === hostSeat ? 'host-seat' : '')
+                    }
+                    aria-label={label + ', ' + who(person.id) + ', ' + status}
                   >
                     <div className="seat-circle">
                       <Avatar id={person.id} profile={view.profiles[person.id]} />
+                      {board && <span className="board-badge">OnBoard</span>}
                       <span className={'mic-badge ' + (person.muted ? 'silent' : '')} title={status}>
                         {person.muted ? (
                           <MicOff size={13} />
@@ -361,7 +394,12 @@ function LiveRoom({
                       </span>
                     </div>
                     <span className="speaker-name">
-                      {person.id === host && <Crown size={14} aria-label="Host" />}
+                      {person.id === host && (
+                        <>
+                          <Crown size={14} />
+                          <strong>Host</strong> ·{' '}
+                        </>
+                      )}
                       <bdi title={who(person.id)}>{who(person.id)}</bdi>
                     </span>
                   </div>
@@ -392,6 +430,7 @@ function LiveRoom({
               {!listeners.length && <span className="muted">No listeners yet</span>}
             </div>
           </div>
+          {piano && <RoomPiano view={view} session={session} />}
           <div
             className={view.paused || view.warning || requesting !== null ? 'room-feedback' : 'sr-only'}
             role="status"
@@ -407,7 +446,9 @@ function LiveRoom({
             ) : (
               <p className={view.paused && requesting === null ? 'sr-only' : undefined}>
                 {requesting !== null
-                  ? 'Waiting for microphone access…'
+                  ? requesting === view.onBoard && !seated
+                    ? 'Joining OnBoard…'
+                    : 'Waiting for microphone access…'
                   : seated
                     ? self.muted
                       ? 'You’re muted.'
@@ -433,14 +474,17 @@ function LiveRoom({
                 <>
                   <button
                     className={'primary ' + (self.muted ? '' : 'mic-live')}
+                    disabled={requesting !== null}
                     onClick={() => session.mute()}
                   >
                     {self.muted ? <Mic size={18} /> : <MicOff size={18} />}
                     {self.muted ? 'Unmute' : 'Mute'}
                   </button>
-                  <button className="room-action" onClick={() => session.stand()}>
-                    Stand up
-                  </button>
+                  {!session.host && (
+                    <button className="room-action" onClick={() => session.stand()}>
+                      Stand up
+                    </button>
+                  )}
                 </>
               ) : requesting !== null ? (
                 <button className="room-action" onClick={() => session.stand()}>
@@ -494,8 +538,13 @@ function LiveRoom({
                   <bdi>{name(m.id)}</bdi>
                   {m.id === me ? ' (you)' : ''}
                   <small>
-                    {m.id === host ? 'Host · ' : ''}
-                    {m.seat === null ? 'Listening' : 'Seat ' + (m.seat + 1)}
+                    {m.id === host
+                      ? 'Host'
+                      : m.seat === null
+                        ? 'Listening'
+                        : m.seat === view.onBoard
+                          ? 'OnBoard'
+                          : 'Seat ' + (m.seat + 1)}
                     {m.returning && ' · Returning'}
                     {' · #' + m.id.toString(16).slice(-4).toUpperCase().padStart(4, '0')}
                   </small>
@@ -716,7 +765,7 @@ export default function VoiceRoom({
           {busy ? 'Joining the room…' : recipient ? 'Join as a listener' : 'Voice Room unavailable'}
         </h2>
         <p className="room-copy">
-          Your microphone stays off until you take a seat. Everyone in the room can read your messages.
+          You join with your microphone off. Everyone in the room can read your messages.
         </p>
         {!problem && profileButton}
         {(error || problem) && (

@@ -17,6 +17,7 @@ export interface RoomSettings {
   title: string
   privateRoom: boolean
   locked: boolean
+  piano?: boolean
 }
 export interface SavedRoom extends RoomSettings {
   activeInvite?: string
@@ -30,12 +31,12 @@ export interface Device {
 
 export function readRoom(value: unknown): SavedRoom | undefined {
   if (!value || typeof value !== 'object') return
-  const { title, privateRoom, locked, activeInvite } = value as SavedRoom
+  const { title, privateRoom, locked, activeInvite, piano } = value as SavedRoom
   if (!roomTitle(title) || title !== roomTitle(title)) return
   if (typeof privateRoom !== 'boolean' || typeof locked !== 'boolean') return
   if (activeInvite !== undefined && (typeof activeInvite !== 'string' || !validSecret(activeInvite)))
     return
-  return { title, privateRoom, locked, activeInvite }
+  return { title, privateRoom, locked, activeInvite, piano: piano === true || undefined }
 }
 
 export function displayName(value: unknown) {

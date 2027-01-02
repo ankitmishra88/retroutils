@@ -9,6 +9,7 @@ import {
   Lock,
   Mic,
   Pencil,
+  Piano,
   Plus,
   Radio,
   RefreshCw,
@@ -17,6 +18,7 @@ import {
 import { browse, roomTitle, titleLimit, type Listing, type Status } from './voice/directory'
 import type { RoomSettings, SavedRoom } from './voice/profile'
 import { seats } from './voice/stage'
+import { RoomMode } from './RoomPiano'
 
 interface Props {
   profileButton: React.ReactNode
@@ -120,10 +122,11 @@ export default function Lobby({ profileButton, busy, error, saved, temporary, sa
                 {rooms.map((room) => (
                   <li key={room.invite}>
                     <div className={'room-symbol hue-' + (parseInt(room.invite[0], 16) % 4)}>
-                      <AudioLines size={25} />
+                      {room.piano ? <Piano size={25} /> : <AudioLines size={25} />}
                     </div>
                     <div className="min-w-0">
                       <h3 dir="auto">{room.title}</h3>
+                      {room.piano && <span className="listing-mode">Piano Learning Room</span>}
                       <p>
                         <Users size={14} />
                         {room.people} {room.people === 1 ? 'person' : 'people'}
@@ -211,6 +214,7 @@ function RoomPanel({
   const [name, setName] = useState(saved?.title ?? '')
   const [privateRoom, setPrivateRoom] = useState(saved?.privateRoom ?? false)
   const [locked, setLocked] = useState(saved?.locked ?? false)
+  const [piano, setPiano] = useState(saved?.piano ?? false)
   const title = roomTitle(name)
   if (saved && !editing) {
     return (
@@ -239,6 +243,12 @@ function RoomPanel({
             {saved.privateRoom ? 'Private' : 'Public'} ·{' '}
             {saved.locked ? 'Locked' : saved.privateRoom ? 'Invite only' : 'Listed when open'}
           </p>
+          {saved.piano && (
+            <p>
+              <Piano size={15} />
+              Piano Learning Room
+            </p>
+          )}
         </div>
         <p className="lobby-hint">
           {saved.activeInvite
@@ -265,7 +275,7 @@ function RoomPanel({
       <form
         onSubmit={async (e) => {
           e.preventDefault()
-          const settings = { title, privateRoom, locked }
+          const settings = { title, privateRoom, locked, piano }
           if (!saved) return open(settings)
           if (!title || busy) return
           if (await save(settings)) setEditing(false)
@@ -290,6 +300,7 @@ function RoomPanel({
           maxLength={titleLimit}
           disabled={busy}
         />
+        <RoomMode piano={piano} change={setPiano} disabled={busy} />
         <label className="visibility-switch">
           <Lock size={16} /> Private room
           <input
@@ -330,6 +341,7 @@ function RoomPanel({
                   setName(saved.title)
                   setPrivateRoom(saved.privateRoom)
                   setLocked(saved.locked)
+                  setPiano(saved.piano ?? false)
                   setEditing(false)
                 }}
               >

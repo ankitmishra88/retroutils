@@ -1,6 +1,6 @@
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { Feed, relayEvent, type Status } from './feed'
-import { seats } from './stage'
+import { roomProtocol, seats } from './stage'
 
 export type { Status } from './feed'
 
@@ -8,7 +8,7 @@ export type { Status } from './feed'
 // public invitation. No private room link is accepted by the directory API.
 const kind = 26234 // NIP-01 ephemeral range
 const topic =
-  'retroutils-voice-v3-' +
+  `retroutils-voice-v${roomProtocol}-` +
   (globalThis.location?.origin ?? 'local') +
   (globalThis.location?.pathname ?? '/')
 const lifetime = 90_000
@@ -30,6 +30,7 @@ export interface Listing {
   started: number
   people: number
   speaking: number
+  piano?: boolean
 }
 type Details = Omit<Listing, 'invite'>
 
@@ -67,7 +68,11 @@ export class Listings {
         speaking > Math.min(seats, people)
       )
         return false
-      this.entries.set(invite, { time, expires, room: { invite, title, started, people, speaking } })
+      this.entries.set(invite, {
+        time,
+        expires,
+        room: { invite, title, started, people, speaking, piano: data.piano === true },
+      })
     }
     return true
   }
@@ -173,6 +178,7 @@ export class PublicRoom {
     if (
       this.details?.title === details.title &&
       this.details.people === details.people &&
+      this.details.piano === details.piano &&
       this.details.speaking === details.speaking
     )
       return

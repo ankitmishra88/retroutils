@@ -97,7 +97,7 @@ async function create(host: Page) {
   await host.goto('./#room')
   await host.getByRole('switch', { name: 'Private room' }).check()
   await action(host, 'Create room')
-  await expect(seats(host)).toHaveCount(8)
+  await expect(seats(host)).toHaveCount(9)
   await action(host, 'Invite')
   const link = await host.getByLabel('Private room link').inputValue()
   expect(new URL(link).hash).toMatch(/^#room=[a-f0-9]{64}$/)
@@ -120,14 +120,14 @@ test('listening is opt-in and blocked microphones never claim a seat', async ({ 
     window.testVoice.deny = true
   })
   await action(page, 'Create room')
-  await action(page, 'Take seat 1')
+  await action(page, 'Unmute')
   await expect(page.getByText(/Microphone access is blocked/)).toBeVisible()
   expect(await mic(page)).toEqual([])
   await expect(page.getByRole('button', { name: /Take seat [1-8]/ })).toHaveCount(8)
   await page.evaluate(() => {
     window.testVoice.deny = false
   })
-  await action(page, 'Take seat 1')
+  await action(page, 'Unmute')
   await expect(page.getByRole('button', { name: 'Mute', exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   await expect(page.locator('header')).toBeHidden()
@@ -156,7 +156,7 @@ test('voice reaches others, respects mute and stops when people stand or leave',
   }
   const link = await create(host)
   await request(guest, link)
-  await expect(seats(guest)).toHaveCount(8)
+  await expect(seats(guest)).toHaveCount(9)
   expect(await mic(host)).toEqual([])
   expect(await mic(guest)).toEqual([])
   expect(guest.url()).not.toContain('#room=')
@@ -167,7 +167,7 @@ test('voice reaches others, respects mute and stops when people stand or leave',
   await action(guest, 'Mute')
   await expect(host.locator('[data-seat="3"]')).toHaveAttribute('data-status', 'Muted')
   await quiet(host)
-  await action(host, 'Take seat 1')
+  await action(host, 'Unmute')
   await sound(guest)
   await quiet(host)
   await action(guest, 'Unmute')
@@ -196,9 +196,9 @@ test('browser audio defaults survive silence and mute in both directions', async
     await page.addInitScript(syntheticAudio, 440)
   }
   await request(guest, await create(host))
-  await action(host, 'Take seat 1')
+  await action(host, 'Unmute')
   await sound(guest)
-  const localSeat = host.locator('[data-seat="1"]')
+  const localSeat = host.locator('.host-seat')
   await expect(localSeat).toHaveAttribute('data-status', 'Speaking')
   await quiet(host)
   await host.evaluate(() => {
@@ -265,7 +265,8 @@ test('the host can lock a room, reopen it, and disconnect a speaker', async ({
   await expect(guest.getByRole('alert')).toContainText('removed')
   expect(await mic(guest)).toEqual([['ended', true]])
   await action(host, 'Close')
-  await expect(host.getByRole('button', { name: 'Take seat 5' })).toBeEnabled()
+  await expect(host.getByRole('button', { name: 'Take seat 5' })).toBeVisible()
+  await expect(host.getByRole('button', { name: 'Take seat 5' })).toBeDisabled()
 })
 
 async function exitRoom(page: Page, name: 'Exit' | 'End room') {
@@ -435,7 +436,7 @@ test('closing the creator tab transfers the public listing and permits new joins
     await expect(join).toHaveCount(1)
     await join.press('Enter')
     await connected(visitor, 2)
-    await action(successor, 'Take seat 1')
+    await action(successor, 'Unmute')
     await sound(visitor)
     await exitRoom(successor, 'Exit')
     await connected(visitor, 1)
@@ -476,11 +477,11 @@ test('a saved profile follows a speaker into chat and returns after host handoff
   await action(guest, 'Join room')
   await connected(guest, 2)
   await expect(host.locator('.listener-strip')).toContainText('Amber Moon')
-  await expect(guest.locator('.listener-strip')).toContainText('River Finch')
-  await expect(guest.locator('.listener-strip img')).toHaveCount(1)
-  await action(host, 'Take seat 2')
-  await expect(guest.locator('[data-seat="2"]')).toContainText('River Finch')
-  await expect(guest.locator('[data-seat="2"] img')).toHaveCount(1)
+  await expect(guest.locator('.host-seat')).toContainText('River Finch')
+  await expect(guest.locator('.host-seat img')).toHaveCount(1)
+  await action(host, 'Unmute')
+  await expect(guest.locator('.host-seat')).toContainText('River Finch')
+  await expect(guest.locator('.host-seat img')).toHaveCount(1)
   await chat(host, 'Hello from my profile')
   await guest.locator('.chat-toggle').press('Enter')
   await expect(guest.getByRole('log')).toContainText('River Finch')
@@ -494,7 +495,7 @@ test('a saved profile follows a speaker into chat and returns after host handoff
   await action(host, 'Edit profile')
   await host.getByLabel('Display name').fill('River Song')
   await action(host, 'Save profile')
-  await expect(guest.locator('[data-seat="2"]')).toContainText('River Song')
+  await expect(guest.locator('.host-seat')).toContainText('River Song')
   await exitRoom(host, 'Exit')
   await expect(guest.getByRole('button', { name: 'Invite' })).toBeEnabled()
   await request(host, link)
@@ -860,3 +861,297 @@ test('encrypted backup pairing preserves private voice, chat and handoff with pr
     await browser.close()
   }
 })
+
+const pianoKey = (p: Page, note: string) => p.locator('[data-note="' + note + '"]')
+const mode = (p: Page) => p.getByRole('combobox', { name: 'Room mode' })
+const noteSound = async (p: Page) =>
+  expect.poll(() => volume(p), { timeout: 5000, intervals: [40, 75, 100] }).toBeGreaterThan(0.012)
+
+// The third participant always runs in a touch-enabled Chromium context.
+async function swipePiano(page: Page) {
+  const bed = page.locator('.piano-window')
+  await bed.scrollIntoViewIfNeeded()
+  const rect = (await bed.boundingBox())!
+  const points = (fraction: number) => [
+    { x: rect.x + rect.width * fraction, y: rect.y + rect.height * 0.8 },
+  ]
+  const device = await page.context().newCDPSession(page)
+  try {
+    await device.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points(0.24) })
+    for (const pos of [0.34, 0.54, 0.74])
+      await device.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: points(pos) })
+    await device.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  } finally {
+    await device.detach()
+  }
+}
+
+test('piano room and chill room center the host above two rows of four guests', async ({ page }) => {
+  await page.addInitScript(syntheticAudio, 400)
+  await signaling()(page)
+  await create(page)
+  await expect(mode(page)).toHaveValue('chill')
+  for (const [width, height] of [
+    [1100, 840],
+    [390, 844],
+    [320, 568],
+  ]) {
+    await page.setViewportSize({ width, height })
+    for (const selected of ['chill', 'piano']) {
+      await mode(page).selectOption(selected)
+      await expect(page.locator('.board-seat')).toHaveCount(selected === 'piano' ? 1 : 0)
+      await expect(page.locator('.host-seat')).toContainText('Host')
+      await expect(page.locator('.empty-seat')).toHaveCount(8)
+      const points = await page.locator('.seat-grid .seat-circle').evaluateAll((elements) =>
+        elements.map((el) => {
+          const rect = el.getBoundingClientRect()
+          return { x: rect.left + rect.width / 2, y: rect.top }
+        }),
+      )
+      expect(points).toHaveLength(9)
+      expect(Math.abs(points[0].x - (points[1].x + points[4].x) / 2)).toBeLessThan(1)
+      expect(points[0].y).toBeLessThan(points[1].y)
+      expect(points[1].y).toBeLessThan(points[5].y)
+      for (let i = 1; i <= 4; i++) {
+        expect(points[i].x).toBe(points[i + 4].x)
+        expect(points[i].y).toBe(points[1].y)
+        expect(points[i + 4].y).toBe(points[5].y)
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    }
+  }
+  expect(await mic(page)).toEqual([])
+  await exitRoom(page, 'Exit')
+})
+
+test('piano room shares chords, protects OnBoard controls and clears notes on stand and mode change', async ({
+  page: host,
+  receiver: learner,
+  playwright,
+}) => {
+  const client = await playwright.chromium.launch()
+  const observer = await client.newPage({ viewport: { width: 320, height: 650 }, hasTouch: true })
+  const lobby = directory()
+  const route = signaling()
+  const all = [host, learner, observer]
+  try {
+    for (const p of all) {
+      await lobby.watch(p)
+      await route(p)
+      await p.addInitScript(syntheticAudio, 400)
+    }
+    const link = await create(host)
+    await expect(mode(host)).toHaveValue('chill')
+    await expect(host.locator('.piano-key')).toHaveCount(0)
+    await request(learner, link)
+    await connected(learner, 2)
+    await mode(host).selectOption('piano')
+    await expect(mode(learner)).toHaveCount(0)
+    await expect(learner.locator('.piano-key')).toHaveCount(88)
+    await expect(pianoKey(learner, 'C4')).toBeDisabled()
+    await expect(host.getByRole('button', { name: 'Take OnBoard seat' })).toBeDisabled()
+    await action(learner, 'Take OnBoard seat')
+    await expect(pianoKey(learner, 'C4')).toBeEnabled()
+    await expect(learner.locator('.board-seat.occupied')).toHaveAttribute('data-status', 'Muted')
+    expect(await mic(learner)).toEqual([])
+    const scroll = (p: Page) => p.getByRole('slider', { name: 'Scroll piano' })
+    await scroll(host).press('Home')
+    await expect(scroll(learner)).toHaveValue('0')
+    await expect(pianoKey(learner, 'A0')).toBeInViewport()
+    await action(learner, 'Higher octave')
+    await expect(scroll(host)).toHaveValue('700')
+    await host.locator('.piano-heading h2').click()
+    await host.keyboard.down('z')
+    await noteSound(learner)
+    await host.keyboard.down('c')
+    await expect(pianoKey(learner, 'E4')).toHaveAttribute('data-player', 'host')
+    await action(learner, 'Lower octave')
+    await expect(scroll(host)).toHaveValue('1300')
+    // A late joiner gets the shared position and currently held keys.
+    await request(observer, link)
+    await connected(observer, 3)
+    await connected(learner, 3)
+    await expect(scroll(observer)).toBeDisabled()
+    await expect(scroll(observer)).toHaveValue('1300')
+    await expect(pianoKey(observer, 'C4')).toHaveAttribute('data-player', 'host')
+    await expect(pianoKey(observer, 'E4')).toHaveAttribute('aria-pressed', 'true')
+    await expect(pianoKey(observer, 'C4')).toBeDisabled()
+    await host.keyboard.up('z')
+    await host.keyboard.up('c')
+    await quiet(observer)
+    await quiet(host)
+    await action(observer, 'Take seat 3')
+    await action(observer, 'Mute')
+    await scroll(learner).press('End')
+    for (const p of all) await expect(scroll(p)).toHaveValue('4000')
+    await expect(pianoKey(observer, 'C8')).toBeInViewport()
+    await expect(observer.getByRole('button', { name: 'Lower octave' })).toBeDisabled()
+    await observer.locator('.piano-window').dispatchEvent('wheel', { deltaX: -200 })
+    await swipePiano(observer)
+    await expect(scroll(observer)).toHaveValue('4000')
+    await expect(scroll(host)).toHaveValue('4000')
+    await action(host, 'Return to middle C')
+    for (const p of all) await expect(scroll(p)).toHaveValue('2000')
+    await expect(pianoKey(observer, 'C4')).toBeDisabled()
+    await observer.keyboard.press('z')
+    await expect(host.locator('.piano-key[data-player]')).toHaveCount(0)
+    await quiet(host)
+    await action(observer, 'Silence room audio')
+    const key = pianoKey(learner, 'C♯4')
+    await key.scrollIntoViewIfNeeded()
+    const box = (await key.boundingBox())!
+    await learner.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await learner.mouse.down()
+    await noteSound(host)
+    await expect(pianoKey(observer, 'C♯4')).toHaveAttribute('data-player', 'board')
+    await quiet(observer)
+    await learner.mouse.up()
+    await action(observer, 'Play room audio')
+    await learner.keyboard.down('z')
+    await noteSound(observer)
+    await host.keyboard.down('z')
+    await expect(pianoKey(observer, 'C4')).toHaveAttribute('data-player', 'both')
+    await host.keyboard.up('z')
+    await expect(pianoKey(observer, 'C4')).toHaveAttribute('data-player', 'board')
+    await action(learner, 'Stand up')
+    await expect(scroll(learner)).toBeDisabled()
+    await expect(pianoKey(learner, 'C4')).toBeDisabled()
+    await expect(pianoKey(observer, 'C4')).toHaveAttribute('aria-pressed', 'false')
+    await learner.keyboard.up('z')
+    await quiet(observer)
+    await action(observer, 'Stand up')
+    // Wait for the host to release the guest's previous seat before moving.
+    await observer.getByRole('button', { name: 'Take OnBoard seat' }).click()
+    await expect(scroll(observer)).toBeEnabled()
+    await swipePiano(observer)
+    await expect.poll(async () => Number(await scroll(host).inputValue())).toBeLessThan(1600)
+    await expect(scroll(learner)).toHaveValue(await scroll(observer).inputValue())
+    await action(observer, 'Return to middle C')
+    await expect(scroll(host)).toHaveValue('2000')
+    await pianoKey(observer, 'C4').tap({ position: { x: 9, y: 80 } })
+    await noteSound(host)
+    await action(observer, 'Stand up')
+    await learner.getByRole('button', { name: 'Take OnBoard seat' }).click()
+    await action(learner, 'Unmute')
+    await sound(host)
+    await action(learner, 'Mute')
+    await quiet(host)
+    await host.keyboard.down('q')
+    await expect(pianoKey(observer, 'C5')).toHaveAttribute('data-player', 'host')
+    await mode(host).selectOption('chill')
+    await host.keyboard.up('q')
+    for (const p of all) {
+      await expect(p.locator('.piano-key')).toHaveCount(0)
+      await quiet(p)
+    }
+    await expect(learner.locator('[data-seat="1"]')).toHaveAttribute('data-status', 'Muted')
+    await exitRoom(host, 'End room')
+  } finally {
+    await client.close()
+  }
+})
+
+test('piano room mode survives handoff, chat typing, and reopening the saved room', async ({
+  page: host,
+  receiver: guest,
+}) => {
+  const lobby = directory()
+  for (const p of [host, guest]) {
+    await lobby.watch(p)
+    await blockPrimary(p)
+    await p.addInitScript(syntheticAudio, 500)
+  }
+  await host.goto('./')
+  await mode(host).selectOption('piano')
+  await host.getByRole('switch', { name: 'Private room' }).check()
+  await action(host, 'Create room')
+  await action(host, 'Invite')
+  const link = await host.getByLabel('Private room link').inputValue()
+  await action(host, 'Close')
+  await request(guest, link)
+  await connected(guest, 2)
+  await action(guest, 'Take OnBoard seat')
+  await expect(pianoKey(guest, 'C4')).toBeEnabled()
+  await action(guest, 'Chat')
+  const message = guest.getByLabel('Chat message')
+  await message.pressSequentially('zxc')
+  await expect(message).toHaveValue('zxc')
+  await expect(host.locator('.piano-key[data-player]')).toHaveCount(0)
+  await guest.locator('.piano-heading h2').click()
+  await guest.keyboard.down('x')
+  await noteSound(host)
+  await exitRoom(host, 'Exit')
+  await connected(guest, 1)
+  await expect(mode(guest)).toHaveValue('piano')
+  await expect(guest.locator('.board-seat')).toHaveCount(1)
+  await expect(guest.locator('.board-seat.empty-seat')).toHaveCount(1)
+  await guest.keyboard.up('x')
+  await quiet(guest)
+  await action(host, 'Rejoin room')
+  await connected(host, 2)
+  await expect(pianoKey(host, 'C4')).toBeDisabled()
+  await guest.keyboard.down('x')
+  await noteSound(host)
+  await guest.keyboard.up('x')
+  await exitRoom(guest, 'End room')
+  await expect(host.getByRole('button', { name: 'Open my room' })).toBeVisible()
+  await host.reload()
+  await action(host, 'Open my room')
+  await expect(mode(host)).toHaveValue('piano')
+  await expect(host.locator('.piano-key[data-player]')).toHaveCount(0)
+  await exitRoom(host, 'Exit')
+})
+
+// Opt in because ten independent contexts open 45 peer connections plus audio.
+if (process.env.FULL_STAGE === '1')
+  test('a full nine-seat stage leaves a tenth participant listening and can pass OnBoard to them', async ({
+    page: host,
+    browser,
+  }) => {
+    const lobby = directory(),
+      signal = signaling()
+    const participants = [host]
+    try {
+      for (let i = 0; i < 9; i++)
+        participants.push(await browser.newPage({ viewport: { width: 320, height: 568 } }))
+      for (const p of participants) {
+        await lobby.watch(p)
+        await signal(p)
+        await p.addInitScript(syntheticAudio, 400)
+      }
+      const link = await create(host)
+      await mode(host).selectOption('piano')
+      for (const [i, guest] of participants.entries()) {
+        if (!i) continue
+        await request(guest, link)
+        await connected(guest, i + 1)
+        if (i > 8) break
+        await action(guest, i === 1 ? 'Take OnBoard seat' : 'Take seat ' + i)
+        await expect(host.locator('.voice-seat.occupied')).toHaveCount(i + 1)
+        if (i !== 1) await action(guest, 'Mute')
+        await expect(guest.locator('[data-seat="' + i + '"]')).toHaveAttribute('data-status', 'Muted')
+      }
+      const learner = participants[1],
+        listener = participants[9]
+      for (const p of participants) {
+        await expect(p.locator('.voice-seat.occupied')).toHaveCount(9)
+        await expect(p.locator('.listener-strip .listener')).toHaveCount(1)
+        expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(p.viewportSize()!.width)
+      }
+      await expect(listener.getByRole('button', { name: 'Seats full' })).toBeDisabled()
+      await expect(pianoKey(listener, 'D4')).toBeDisabled()
+      await learner.keyboard.down('x')
+      await noteSound(listener)
+      for (const p of participants)
+        await expect(pianoKey(p, 'D4')).toHaveAttribute('data-player', 'board')
+      await action(learner, 'Stand up')
+      await learner.keyboard.up('x')
+      await quiet(listener)
+      await action(listener, 'Take OnBoard seat')
+      await expect(pianoKey(listener, 'D4')).toBeEnabled()
+      await expect(host.locator('.voice-seat.occupied')).toHaveCount(9)
+      await exitRoom(host, 'End room')
+    } finally {
+      await Promise.all(participants.slice(1).map((p) => p.close()))
+    }
+  })

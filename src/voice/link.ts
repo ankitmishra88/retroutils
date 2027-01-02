@@ -2,7 +2,8 @@ import type { DataConnection } from 'peerjs'
 import type { RelayPipe } from './relayPairing'
 import { challenge, openChannel } from '../share/channel'
 import { directRTC } from '../share/peer'
-import type { Roster } from './stage'
+import { roomProtocol, type Roster } from './stage'
+import type { Keys } from './piano'
 import type { Profile } from './profile'
 
 export type VoiceConnection = DataConnection | RelayPipe
@@ -18,16 +19,21 @@ export interface RoomState {
   meshKey: string
   listingKey?: number[]
   recent?: number[]
+  hostKeys?: Keys
+  boardKeys?: Keys
+  pianoOffset?: number
 }
 export type Control =
   | RoomState
-  | { type: 'join'; version: 3; token?: string }
+  | { type: 'join'; version: typeof roomProtocol; token?: string }
   | { type: 'active'; ids: number[] }
+  | { type: 'keys'; held: Keys; board?: boolean }
+  | { type: 'piano-scroll'; offset: number }
   | { type: 'profile'; profile: Profile }
   | { type: 'sync' }
   | { type: 'left' }
   | { type: 'say'; text: string }
-  | { type: 'take'; seat: number }
+  | { type: 'take'; seat: number; board?: boolean }
   | { type: 'busy' }
   | { type: 'stand' }
   | { type: 'mute'; muted: boolean }
@@ -85,7 +91,7 @@ export class VoiceLink {
           if (this.done || this.closing) return
           if (!this.channel) {
             this.channel = await openChannel(secret, this.offerer, this.nonce, data, 'voice')
-            if (!this.offerer) this.send({ type: 'join', version: 3, token: handlers.token })
+            if (!this.offerer) this.send({ type: 'join', version: roomProtocol, token: handlers.token })
             return
           }
           const event: Packet = JSON.parse(decoder.decode(await this.channel.unseal(data)))

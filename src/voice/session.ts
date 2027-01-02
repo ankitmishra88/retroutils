@@ -2,11 +2,12 @@ import type { Peer } from 'peerjs'
 import { makeSecret, roomId, validSecret } from '../share/channel'
 import { peerOptions } from '../share/peer'
 import { AudioRoom } from './audio'
+import { sameKeys, silent, validKeys, validOffset, initialOffset, type Keys } from './piano'
 import { VoiceLink, type Control, type RoomState, type VoiceConnection } from './link'
 import { RelayPairing } from './relayPairing'
 import { ChatLimit, chatText, type ChatMessage } from './chat'
 import { PublicRoom, roomTitle, type Status } from './directory'
-import { nickname, readRoster, seats, Stage, validSeat, type Roster } from './stage'
+import { nickname, readRoster, roomProtocol, seats, Stage, validSeat, type Roster } from './stage'
 import {
   memberNumber,
   readProfile,
@@ -19,6 +20,9 @@ import {
 import { reserveRoom } from './roomSlot'
 
 export interface RoomView extends Roster {
+  hostKeys: Keys
+  boardKeys: Keys
+  pianoOffset: number
   me?: number
   title: string
   privateRoom: boolean
@@ -49,6 +53,9 @@ const rejected = {
   ended: 'The host ended this room.',
 }
 const addressPattern = /^listener-[0-9a-f]{64}$/
+function boardPlayer(roster: Roster) {
+  return roster.members.find((m) => m.seat === roster.onBoard)?.id
+}
 
 export class RoomSession {
   private stage = new Stage()
@@ -85,7 +92,11 @@ export class RoomSession {
   private attempt = 0
   private deadline?: number
   private micTimer?: number
+  private pendingOffset?: number
   private view: RoomView = {
+    hostKeys: silent,
+    boardKeys: silent,
+    pianoOffset: initialOffset,
     title: 'Voice Room',
     privateRoom: true,
     listing: 'connecting',
@@ -123,6 +134,7 @@ export class RoomSession {
         roomTitle(options?.title) || nickname(crypto.getRandomValues(new Uint8Array(1))[0]) + ' Lounge'
       this.view.privateRoom = options?.privateRoom ?? false
       this.stage.locked = options?.locked ?? false
+      if (options?.piano) this.stage.setPiano(true)
       if (!this.view.privateRoom) this.publicRoom = new PublicRoom(this.listing)
     } else if (device.room?.activeInvite === invite) {
       this.owned = device.room
@@ -152,6 +164,7 @@ export class RoomSession {
   }
   private patch(change: Partial<RoomView>) {
     if (this.ended) return
+    const before = this.view
     this.view = { ...this.view, ...change }
     if (change.members) {
       const profiles: Record<number, Profile> = {}
@@ -160,7 +173,20 @@ export class RoomSession {
         if (profile) profiles[id] = profile
       }
       this.view.profiles = profiles
+      if (
+        this.view.onBoard === undefined ||
+        (before.members.length && this.leader !== before.members[0].id)
+      ) {
+        this.view.hostKeys = this.view.boardKeys = silent
+        this.pendingOffset = undefined
+        if (this.view.onBoard === undefined) this.view.pianoOffset = initialOffset
+      } else if (before.members.length && boardPlayer(before) !== boardPlayer(this.view)) {
+        this.view.boardKeys = silent
+        this.pendingOffset = undefined
+      }
     }
+    if (this.view.hostKeys !== before.hostKeys || this.view.boardKeys !== before.boardKeys)
+      this.audio.piano(this.view.hostKeys, this.view.boardKeys)
     this.update(this.view)
   }
 
@@ -190,7 +216,7 @@ export class RoomSession {
       )
     }
     try {
-      this.room = await roomId('voice/v3/' + this.secret)
+      this.room = await roomId(`voice/v${roomProtocol}/` + this.secret)
       this.token = await roomToken(this.device.id, this.secret)
       if (this.host) this.stage.join(await memberNumber(this.token))
       if (this.ended) return
@@ -307,7 +333,12 @@ export class RoomSession {
     clearTimeout(this.deadline)
     if (!this.me) {
       const roster = this.stage.snapshot()
-      this.owned = { title: this.view.title, privateRoom: this.view.privateRoom, locked: roster.locked }
+      this.owned = {
+        title: this.view.title,
+        privateRoom: this.view.privateRoom,
+        locked: roster.locked,
+        piano: roster.onBoard !== undefined,
+      }
       this.remember(this.owned)
       this.patch({ ...roster, me: roster.members[0].id, link: this.invite, offline: false })
       this.monitor()
@@ -406,7 +437,7 @@ export class RoomSession {
       message: async (event) => {
         if (this.ended) return
         if (inbound && !joined) {
-          if (event.type !== 'join' || event.version !== 3) return link.close()
+          if (event.type !== 'join' || event.version !== roomProtocol) return link.close()
           if (mode === 'admit' && this.stage.locked) return link.depart('locked')
           if (mode === 'admit' && event.token !== undefined) {
             recognized = await memberNumber(event.token)
@@ -512,7 +543,7 @@ export class RoomSession {
       this.audio.input(id, track, member.seat !== null && !member.muted)
       this.forward(id, link)
     } else {
-      // The host can mix other voices even from the audience or while muted.
+      // The host can mix other voices even without enabling their own mic.
       this.audio.input(id, track, true)
       if (this.me?.seat != null && !this.me.muted) this.microphone(this.track ?? null)
     }
@@ -581,6 +612,7 @@ export class RoomSession {
       started: this.started,
       people: this.view.members.length,
       speaking: this.view.members.filter((m) => m.seat !== null).length,
+      piano: this.view.onBoard !== undefined,
     })
   }
 
@@ -588,6 +620,9 @@ export class RoomSession {
     return {
       type: 'roster',
       roster,
+      hostKeys: this.view.hostKeys,
+      boardKeys: this.view.boardKeys,
+      pianoOffset: this.view.pianoOffset,
       me: id,
       title: this.view.title,
       privateRoom: this.view.privateRoom,
@@ -655,6 +690,7 @@ export class RoomSession {
     this.publicRoom = backup
     this.started = state.started
     const before = this.me?.seat
+    const first = !this.me
     this.stage.adopt(roster, state.recent)
     for (const [id, link] of this.links)
       if (!this.stage.members.has(id)) {
@@ -664,14 +700,26 @@ export class RoomSession {
       }
     this.patch({
       ...roster,
+      // New listeners see held keys immediately. Existing players have an
+      // ordered key stream and must not be rewound by a concurrent seat update.
+      ...(first
+        ? {
+            hostKeys: validKeys(state.hostKeys) ? state.hostKeys : silent,
+            pianoOffset: validOffset(state.pianoOffset) ? state.pianoOffset : initialOffset,
+            boardKeys:
+              boardPlayer(roster) !== undefined && validKeys(state.boardKeys) ? state.boardKeys : silent,
+          }
+        : {}),
       me: state.me,
       title: roomTitle(state.title) || 'Voice Room',
       privateRoom: state.privateRoom,
     })
     const me = this.me!
     if (me.seat !== null && before == null) {
-      if (this.view.requesting !== me.seat || !this.track) return this.stand()
-      this.activate()
+      if (this.view.requesting !== me.seat) return this.stand()
+      if (me.seat === roster.onBoard && me.muted) this.release()
+      else if (this.track) this.activate()
+      else return this.stand()
     } else if (before != null && me.seat === null) this.release()
     this.reconcile()
   }
@@ -688,7 +736,7 @@ export class RoomSession {
     const previous = this.leader
     const me = this.me
     if (!me || previous === undefined) return this.fail(routeError)
-    this.stage.members.delete(previous)
+    this.stage.leaveHost()
     delete this.addresses[previous]
     const roster = this.stage.snapshot()
     this.host = roster.members[0]?.id === me.id
@@ -711,6 +759,21 @@ export class RoomSession {
   }
   private fromLeader(event: Control) {
     switch (event.type) {
+      case 'piano-scroll':
+        if (this.view.onBoard === undefined || !validOffset(event.offset)) return
+        // The host orders both players' gestures. During a local drag, ignore
+        // echoes of older positions until the last requested one comes back.
+        if (this.pendingOffset !== undefined && event.offset !== this.pendingOffset) return
+        this.pendingOffset = undefined
+        if (this.view.pianoOffset !== event.offset) this.patch({ pianoOffset: event.offset })
+        return
+      case 'keys':
+        if (this.view.onBoard === undefined || !validKeys(event.held)) return
+        if (event.board) {
+          if (boardPlayer(this.view) !== undefined && this.me?.seat !== this.view.onBoard)
+            this.patch({ boardKeys: event.held })
+        } else this.patch({ hostKeys: event.held })
+        return
       case 'closed':
         return this.closed(event)
       case 'roster':
@@ -732,10 +795,20 @@ export class RoomSession {
     const member = this.stage.members.get(id)
     if (!member) return
     switch (event.type) {
+      case 'piano-scroll':
+        if (this.stage.canPlay(id) && validOffset(event.offset)) this.relayOffset(event.offset)
+        return
+      case 'keys':
+        // The sender's authenticated link and the current seat decide the role.
+        // A guest cannot send notes as the host or another participant.
+        if (this.stage.canPlay(id) && validKeys(event.held)) this.relayKeys(true, event.held, id)
+        return
       case 'sync':
         link.send(this.stateFor(id, this.stage.snapshot()))
         return link.send({ type: 'active', ids: this.view.speaking })
       case 'take':
+        if ((event.board === true) !== (event.seat === this.stage.onBoard))
+          return link.send({ type: 'busy' })
         if (!this.stage.take(member, event.seat)) return link.send({ type: 'busy' })
         break
       case 'stand':
@@ -750,6 +823,52 @@ export class RoomSession {
     }
     this.audio.allow(id, member.seat !== null && !member.muted)
     this.publish()
+  }
+
+  setPiano(enabled: boolean) {
+    if (!this.host || this.ended || !this.me || enabled === (this.view.onBoard !== undefined)) return
+    this.stage.setPiano(enabled)
+    this.saveOwnRoom({ piano: enabled })
+    this.publish()
+  }
+
+  scrollPiano(offset: number) {
+    if (
+      this.ended ||
+      !this.me ||
+      !this.stage.canPlay(this.me.id) ||
+      !validOffset(offset) ||
+      offset === this.view.pianoOffset
+    )
+      return
+    if (this.host) this.relayOffset(offset)
+    else {
+      this.pendingOffset = offset
+      this.patch({ pianoOffset: offset })
+      this.links.get(this.leader)?.send({ type: 'piano-scroll', offset })
+    }
+  }
+  private relayOffset(offset: number) {
+    if (offset !== this.view.pianoOffset) this.patch({ pianoOffset: offset })
+    for (const link of this.links.values())
+      if (link.connected) link.send({ type: 'piano-scroll', offset })
+  }
+
+  play(held: Keys) {
+    if (this.ended || !this.me || !this.stage.canPlay(this.me.id) || !validKeys(held)) return
+    if (this.audio.context.state !== 'running' && held.length) this.resume()
+    if (this.host) this.relayKeys(false, held)
+    else if (!sameKeys(held, this.view.boardKeys)) {
+      this.patch({ boardKeys: held })
+      this.links.get(this.leader)?.send({ type: 'keys', held })
+    }
+  }
+
+  private relayKeys(board: boolean, held: Keys, source?: number) {
+    if (sameKeys(held, board ? this.view.boardKeys : this.view.hostKeys)) return
+    this.patch(board ? { boardKeys: held } : { hostKeys: held })
+    for (const [id, link] of this.links)
+      if (link.connected && id !== source) link.send({ type: 'keys', held, board })
   }
 
   sendMessage(input: string) {
@@ -770,7 +889,7 @@ export class RoomSession {
     this.patch({ messages: [...this.view.messages.slice(-149), message] })
   }
 
-  async take(seat: number) {
+  take(seat: number) {
     if (
       !this.me ||
       this.ended ||
@@ -780,6 +899,19 @@ export class RoomSession {
     )
       return
     this.resume()
+    if (seat === this.view.onBoard) {
+      if (this.host) return
+      this.patch({ requesting: seat, warning: '' })
+      this.requestSeat(seat, true)
+      return
+    }
+    return this.requestMic(seat, false)
+  }
+  private requestSeat(seat: number, board: boolean) {
+    this.micTimer = window.setTimeout(() => this.stand('Seat request timed out. Try again.'), 10000)
+    this.links.get(this.leader)?.send({ type: 'take', seat, board })
+  }
+  private async requestMic(seat: number, alreadySeated: boolean) {
     const token = ++this.attempt
     this.patch({ requesting: seat, warning: '' })
     try {
@@ -798,23 +930,30 @@ export class RoomSession {
       const track = stream.getAudioTracks()[0]
       this.track = track
       track.enabled = false
-      track.onended = () => this.stand('Your microphone disconnected. Take a seat to reconnect.')
-      if (this.host) {
-        if (!this.stage.take(this.me, seat))
-          return this.release('That seat is already taken. Pick an empty seat.')
+      track.onended = () =>
+        this.stand(
+          this.host
+            ? 'Your microphone disconnected. Select Unmute to try again.'
+            : 'Your microphone disconnected. Take a seat to reconnect.',
+        )
+      if (alreadySeated) {
+        if (this.me?.seat !== seat) return this.release()
         this.activate()
-        this.publish()
+        if (this.host) {
+          this.me.muted = false
+          this.publish()
+        } else this.links.get(this.leader)?.send({ type: 'mute', muted: false })
       } else {
-        this.micTimer = window.setTimeout(() => this.stand('Seat request timed out. Try again.'), 10000)
-        this.links.get(this.leader)?.send({ type: 'take', seat })
+        this.requestSeat(seat, false)
       }
     } catch (error) {
       if (token !== this.attempt || this.ended) return
-      this.stand(
+      const message =
         error instanceof DOMException && error.name === 'NotAllowedError'
           ? 'Microphone access is blocked. Allow it in your browser to speak. You can still listen.'
-          : 'No microphone is available. Check your audio device and try again.',
-      )
+          : 'No microphone is available. Check your audio device and try again.'
+      if (alreadySeated) this.release(message)
+      else this.stand(message)
     }
   }
   private microphone(track: MediaStreamTrack | null) {
@@ -849,7 +988,8 @@ export class RoomSession {
     } else this.links.get(this.leader)?.send({ type: 'stand' })
   }
   mute() {
-    if (!this.track || !this.me || this.me.seat === null) return
+    if (!this.me || this.me.seat === null || this.view.requesting !== null) return
+    if (!this.track) return void this.requestMic(this.me.seat, true)
     const muted = this.track.enabled
     this.track.enabled = !muted
     this.audio.allow(this.me.id, !muted)

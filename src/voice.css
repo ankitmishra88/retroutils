@@ -178,7 +178,8 @@
 .voice-label svg {
   color: var(--accent);
 }
-.voice-label span {
+.voice-label > span {
+  white-space: nowrap;
   font-size: 12px;
   font-weight: 600;
   color: var(--second);
@@ -190,9 +191,22 @@
 .seat-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  row-gap: clamp(16px, 3vh, 34px);
-  padding: 24px 0 28px;
+  row-gap: clamp(14px, 2vh, 24px);
+  padding: 8px 0 22px;
   border-bottom: 1px solid var(--border);
+}
+.host-seat {
+  grid-column: 1 / -1;
+  justify-self: center;
+  max-width: 75%;
+}
+.host-seat .seat-circle {
+  outline: 2px solid #dfaa36;
+  outline-offset: 3px;
+}
+.host-seat .speaker-name strong {
+  font-size: 12px;
+  font-weight: 700;
 }
 .voice-seat {
   display: flex;
@@ -208,7 +222,7 @@
   opacity: 1;
 }
 .seat-circle {
-  height: clamp(64px, 9.6vh, 94px);
+  height: clamp(54px, 7.65vh, 78px);
   aspect-ratio: 1;
   position: relative;
   display: grid;
@@ -529,8 +543,21 @@
     padding-top: 10px;
   }
   .seat-grid {
-    padding-block: 10px;
-    row-gap: 12px;
+    padding-block: 5px 8px;
+    row-gap: 10px;
+  }
+  .voice-seat {
+    gap: 5px;
+  }
+  .seat-circle {
+    height: 40px;
+  }
+  .room-dock {
+    flex-direction: row;
+  }
+  .room-self > div,
+  .room-self > svg {
+    display: none;
   }
   .listener-strip {
     margin-top: 6px;

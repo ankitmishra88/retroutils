@@ -547,17 +547,27 @@ function App() {
             </p>
             <p>
               After you create your room, open it again from My room. This browser remembers its name,
-              privacy and lock settings. Use the pencil to edit them. If others are still talking, choose
-              Rejoin room to return to the conversation.
+              mode, privacy and lock settings. Use the pencil to edit them. If others are still talking,
+              choose Rejoin room to return to the conversation.
             </p>
             <h3>2. Sit down to speak</h3>
             <p>
-              You join as a listener. Choose one of the eight empty seats and allow microphone access to
-              speak. Mute to keep your seat or stand up to release the microphone. Open Chat to send
-              messages from any seat or as a listener.
+              The host starts muted in the top center seat. Guests join as listeners and can tap one of
+              eight seats to speak. Allow microphone access when prompted. Guests can stand up to release
+              their microphone and seat. Everyone can use Chat.
             </p>
-            <p>Mute stops your outgoing audio. The speaker button only changes what you hear.</p>
-            <h3>3. Keep the room open</h3>
+            <h3>3. Learn piano together</h3>
+            <p>
+              The host can switch from Chill Room to Piano Learning Room beside Speakers. Seat 1 becomes
+              OnBoard. Only the host and the guest in that seat can play. Everyone can hear the notes and
+              follow the highlighted keys. Purple shows the host and teal shows OnBoard.
+            </p>
+            <p>
+              Tap or hold a key to play. Swipe or drag the slider to scroll the 88 keys for everyone. Only
+              the host and OnBoard player can scroll. Select C4 to return to the middle. Playing works
+              with your microphone off. The speaker button controls both voices and piano on your device.
+            </p>
+            <h3>4. Keep the room open</h3>
             <p>
               The current host can select the pencil beside the room name to change it. The invitation
               link stays the same.
@@ -626,16 +636,16 @@ function App() {
             <h3>Voice room privacy</h3>
             <p>
               The homepage uses public Nostr relays to find rooms. Relays can see your IP address and
-              public room names, invitation codes, start times and counts. Private rooms never publish a
-              listing. Public and private rooms also connect to these relays for backup pairing. Relays
-              can see the timing of encrypted setup messages. Your private invite link, voice and chat
-              stay off the relays.
+              public room names, modes, invitation codes, start times and counts. Private rooms never
+              publish a listing. Public and private rooms also connect to these relays for backup pairing.
+              Relays can see the timing of encrypted setup messages. Your private invite link, voice and
+              chat stay off the relays.
             </p>
             <p>
-              The host receives and forwards voice. Chat travels directly between participants and stays
-              in memory during the session. RetroUtils doesn’t record conversations. Other people can
-              recognize your voice or record what they hear. Participants may see one another’s network
-              addresses. Only join rooms you trust.
+              The host forwards voices and piano key presses. Each browser creates the piano sounds. Chat
+              travels directly between participants and stays in memory during the session. RetroUtils
+              doesn’t record conversations. Other people can recognize your voice or record what they
+              hear. Participants may see one another’s network addresses. Only join rooms you trust.
             </p>
             <h3>Private links and connections</h3>
             <p>

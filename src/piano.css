@@ -1,0 +1,536 @@
+.room-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  position: relative;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: var(--tint);
+  color: var(--accent);
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 650;
+  margin-left: auto;
+}
+.room-mode:has(select):hover,
+.room-mode:focus-within {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.room-mode select {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  opacity: 0;
+}
+.room-mode:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.lobby-create .room-mode {
+  display: flex;
+  margin: 13px 0 0;
+  min-height: 42px;
+  padding-inline: 14px;
+  background: var(--base);
+  border: 1px solid var(--border);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 550;
+}
+.lobby-create .room-mode svg {
+  color: var(--accent);
+}
+.lobby-create .room-mode svg:last-of-type {
+  margin-left: auto;
+}
+.lobby-create .room-mode.is-piano {
+  background: var(--tint);
+  border-color: var(--dash);
+}
+.listing-mode {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--accent);
+}
+.voice-live.piano-room {
+  --learner: #007762;
+  --aqua: #51e0bb;
+  padding-block: 12px;
+}
+.dark .piano-room {
+  --learner: #66e8c6;
+}
+.piano-room .voice-section {
+  padding-top: 12px;
+}
+.piano-room .seat-grid {
+  padding: 7px 0 12px;
+  row-gap: 13px;
+}
+.piano-room .voice-seat {
+  gap: 7px;
+}
+.piano-room .seat-circle {
+  height: clamp(44px, 6.4vh, 60px);
+}
+.piano-room .listener-strip {
+  margin-top: 8px;
+  padding-bottom: 12px;
+}
+.board-seat.empty-seat,
+.board-notes {
+  color: var(--learner);
+  font-weight: 700;
+}
+.board-seat.empty-seat .seat-circle {
+  background: color-mix(in srgb, var(--aqua) 15%, var(--surface));
+  border-color: var(--learner);
+  color: var(--learner);
+}
+.board-seat.occupied .seat-circle {
+  box-shadow: 0 0 0 3px var(--aqua);
+}
+.board-badge {
+  position: absolute;
+  top: -10px;
+  padding: 2px 6px;
+  background: var(--aqua);
+  color: #083f37;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.shared-piano {
+  margin: 0 24px;
+  border-top: 1px solid var(--border);
+  padding: 12px 0 10px;
+}
+.piano-heading,
+.piano-heading h2,
+.piano-legend,
+.piano-legend span,
+.piano-caption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.piano-heading {
+  margin-bottom: 10px;
+}
+.piano-range {
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--second);
+  padding: 3px 7px;
+  background: var(--base);
+  border-radius: 6px;
+}
+.piano-heading h2 {
+  font-size: 16px;
+  letter-spacing: -0.025em;
+}
+.piano-heading h2 svg,
+.host-notes {
+  color: var(--accent);
+}
+.piano-legend {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--second);
+  font-weight: 600;
+  gap: 14px;
+}
+.piano-legend span {
+  gap: 5px;
+}
+.piano-legend span::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #956cff;
+}
+.piano-legend span:last-child::before {
+  background: var(--aqua);
+  box-shadow: inset 0 0 0 1px #14755940;
+}
+.piano-bed {
+  padding: 9px 7px 7px;
+  background: linear-gradient(#39354f, #201e35 20%, #161527);
+  border: 1px solid #18162f;
+  border-radius: 14px;
+  box-shadow:
+    inset 0 1px #ffffff36,
+    0 3px 7px #1a134520;
+  height: clamp(128px, 18vh, 176px);
+  isolation: isolate;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.piano-window {
+  height: 100%;
+  overflow: clip;
+  overscroll-behavior-x: contain;
+  border-radius: 4px;
+}
+.can-play .piano-window {
+  touch-action: pan-y pinch-zoom;
+}
+.piano-strip {
+  display: flex;
+  height: 100%;
+  will-change: transform;
+}
+.piano-pair {
+  flex: 0 0 calc(100% / var(--white-keys));
+  position: relative;
+  min-width: 0;
+}
+.piano-key {
+  display: flex;
+  position: absolute;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  padding-bottom: 10px;
+  font-weight: 700;
+  font-size: 12px;
+  line-height: 1.25;
+  border-radius: 3px 3px 6px 6px;
+  border: 1px solid #282739;
+  touch-action: inherit;
+  transition:
+    transform 0.065s,
+    box-shadow 0.065s;
+}
+.piano-key:disabled {
+  opacity: 1;
+}
+.piano-key:focus-visible {
+  outline: 3px solid #f59e0b;
+  outline-offset: -4px;
+}
+.piano-key > * {
+  pointer-events: none;
+}
+.piano-key[tabindex='-1'] > * {
+  visibility: hidden;
+}
+.piano-key kbd {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font:
+    550 10px Inter,
+    sans-serif;
+  opacity: 0.78;
+}
+.piano-key.natural {
+  inset: 0;
+  color: #474260;
+  background: linear-gradient(#d6d4e3, #fff 16%, #fbfbff 90%, #f0eff9);
+  box-shadow: inset 0 -5px #cbc9dc;
+}
+.piano-key.sharp {
+  z-index: 1;
+  top: 0;
+  right: -32%;
+  width: 64%;
+  height: 61%;
+  color: #eeeaff;
+  background: linear-gradient(#161422, #353049);
+  box-shadow:
+    inset 0 -5px #0e0d18,
+    inset 0 0 0 1px #514c64,
+    0 3px 4px #15152550;
+  font-size: 10px;
+}
+@media (hover: hover) {
+  .piano-key:enabled:not([data-player]):hover {
+    box-shadow: inset 0 -6px var(--accent);
+  }
+}
+.piano-key[data-player] {
+  transform: translateY(2px);
+  box-shadow: inset 0 -3px #1b124f42;
+  background: linear-gradient(#a681ff, #7345ed);
+  color: white;
+}
+.piano-key[data-player='board'] {
+  background: linear-gradient(#77f1d5, #30d4ad);
+  color: #063a32;
+}
+.piano-key[data-player='both'] {
+  background: linear-gradient(90deg, #956cff 50%, var(--aqua) 50%);
+  color: #161330;
+}
+.piano-navigation {
+  margin-block: 6px 2px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.piano-navigation button {
+  height: 29px;
+  min-width: 32px;
+  border-radius: 8px;
+  background: var(--tint);
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-weight: 650;
+  font-size: 12px;
+  padding-inline: 8px;
+}
+.piano-navigation button:enabled:hover {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.piano-navigation button:disabled {
+  opacity: 0.5;
+}
+.piano-navigation input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  appearance: none;
+  background: transparent;
+}
+.piano-navigation input::-webkit-slider-runnable-track {
+  height: 6px;
+  background: var(--border);
+  border-radius: 8px;
+}
+.piano-navigation input::-moz-range-track {
+  height: 6px;
+  background: var(--border);
+  border-radius: 8px;
+}
+.piano-navigation input::-webkit-slider-thumb {
+  appearance: none;
+  width: 23%;
+  height: 10px;
+  margin-top: -2px;
+  background: var(--accent);
+  border-radius: 8px;
+}
+.piano-navigation input::-moz-range-thumb {
+  width: 23%;
+  height: 10px;
+  background: var(--accent);
+  border: none;
+  border-radius: 8px;
+}
+.piano-caption {
+  justify-content: center;
+  min-height: 18px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--second);
+  text-align: center;
+}
+@media (min-width: 691px) and (max-height: 860px) {
+  .piano-room .voice-bar,
+  .piano-room .room-dock {
+    padding-block: 12px;
+  }
+  .piano-room .piano-bed {
+    height: clamp(125px, 16.5vh, 140px);
+  }
+}
+@media (max-width: 690px) {
+  .voice-label .room-mode {
+    padding: 6px 8px;
+    font-size: 12px;
+    gap: 5px;
+  }
+  .piano-room .seat-circle {
+    height: clamp(39px, 11vw, 51px);
+  }
+  .piano-room .seat-grid {
+    row-gap: 11px;
+    padding-block: 4px 10px;
+  }
+  .piano-room .voice-seat {
+    gap: 5px;
+  }
+  .piano-room .listener-strip {
+    padding-bottom: 9px;
+  }
+  .piano-room .room-dock {
+    padding-block: 11px;
+    flex-direction: row;
+    gap: 5px;
+  }
+  .shared-piano {
+    margin-inline: 12px;
+    padding-block: 10px;
+  }
+  .piano-bed {
+    height: clamp(114px, 16dvh, 145px);
+    padding: 6px 4px 5px;
+    border-radius: 10px;
+  }
+  .piano-key kbd,
+  .desktop-hint,
+  .piano-key.sharp span {
+    display: none;
+  }
+  .piano-key {
+    font-size: 10px;
+    border-radius: 2px 2px 4px 4px;
+  }
+  .piano-key.sharp {
+    width: 71%;
+    right: -35.5%;
+  }
+  .piano-caption {
+    font-size: 11px;
+  }
+}
+@media (max-width: 410px) {
+  .piano-heading,
+  .piano-heading h2,
+  .piano-legend,
+  .piano-navigation {
+    gap: 5px;
+  }
+  .piano-heading h2 {
+    font-size: 14px;
+  }
+  .piano-range,
+  .piano-legend {
+    font-size: 10.5px;
+  }
+  .voice-label .room-mode {
+    font-size: 11px;
+    gap: 3px;
+    padding-inline: 6px;
+  }
+  .voice-label .room-mode svg:first-child,
+  .piano-room .voice-label h2 svg {
+    display: none;
+  }
+  .piano-room .voice-label {
+    gap: 5px;
+  }
+  .piano-room .voice-label h2 {
+    font-size: 14px;
+  }
+  .piano-key {
+    font-size: 9px;
+  }
+}
+
+@media (max-width: 365px) {
+  .piano-heading h2 svg {
+    display: none;
+  }
+  .piano-room .voice-section {
+    padding-inline: 9px;
+  }
+  .piano-room .voice-label > span {
+    padding-inline: 4px;
+    font-size: 10px;
+  }
+  .piano-room .voice-label .room-mode {
+    font-size: 10.5px;
+  }
+}
+@media (max-width: 690px) and (max-height: 765px) {
+  .piano-room .listeners {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-block: 6px;
+  }
+  .piano-room .listener-strip {
+    padding: 0;
+    margin: 0;
+    min-height: 28px;
+    min-width: 0;
+  }
+  .piano-room .listener .voice-avatar {
+    height: 26px;
+  }
+  .piano-room .listener {
+    font-size: 12px;
+  }
+  .piano-room .voice-section {
+    padding-top: 6px;
+  }
+  .piano-room .seat-grid {
+    padding-bottom: 7px;
+  }
+  .piano-room .voice-seat {
+    gap: 3px;
+  }
+  .piano-room .room-privacy-bar {
+    padding-bottom: 5px;
+  }
+  .piano-room .piano-heading {
+    margin-bottom: 6px;
+  }
+  .piano-room .shared-piano {
+    padding-block: 6px;
+  }
+  .piano-room .room-dock {
+    padding-block: 8px;
+  }
+}
+@media (min-width: 760px) {
+  .voice-stage .host-seat {
+    margin-top: -30px;
+    max-width: 45%;
+  }
+  .piano-room .host-seat {
+    margin-top: -34px;
+  }
+}
+@media (max-width: 690px) {
+  .piano-room .room-self > div,
+  .piano-room .room-self > svg {
+    display: none;
+  }
+  .piano-room .room-self {
+    flex-shrink: 0;
+  }
+  .piano-room .room-controls .room-action {
+    min-width: 35px;
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 690px) and (max-height: 670px) {
+  .voice-live.piano-room {
+    padding-block: 4px;
+  }
+  .piano-room .voice-bar {
+    padding-bottom: 5px;
+  }
+  .piano-room .piano-bed {
+    height: 104px;
+  }
+  .piano-room .voice-seat {
+    font-size: 11px;
+  }
+  .piano-room .seat-grid {
+    row-gap: 7px;
+  }
+  .piano-room .seat-circle {
+    height: 34px;
+  }
+  .piano-room .mic-badge {
+    height: 18px;
+    width: 18px;
+  }
+  .piano-room .mic-badge svg {
+    height: 10px;
+  }
+}

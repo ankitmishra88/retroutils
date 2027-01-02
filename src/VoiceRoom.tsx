@@ -414,7 +414,14 @@ function LiveRoom({
                       (talking ? 'speaking ' : '') +
                       (board ? 'board-seat' : i === hostSeat ? 'host-seat' : '')
                     }
-                    aria-label={label + ', ' + who(person.id) + ', ' + status}
+                    aria-label={[
+                      label,
+                      person.id === host && i !== hostSeat && 'Host',
+                      who(person.id),
+                      status,
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
                   >
                     <span className="seat-circle">
                       <Avatar id={person.id} profile={view.profiles[person.id]} />
@@ -430,12 +437,8 @@ function LiveRoom({
                       </span>
                     </span>
                     <span className="speaker-name">
-                      {person.id === host && (
-                        <>
-                          <Crown size={14} />
-                          <strong>Host</strong> ·{' '}
-                        </>
-                      )}
+                      {person.id === host && <Crown size={14} aria-label="Host" />}
+                      {i === hostSeat && <strong>Host ·</strong>}
                       <bdi title={who(person.id)}>{who(person.id)}</bdi>
                       {mine && <ChevronDown size={13} aria-hidden />}
                     </span>
@@ -587,8 +590,10 @@ function LiveRoom({
               'The seating changed. Choose another empty seat.'
             ) : (
               <>
-                Your current seat will become available. Your microphone will stay{' '}
-                {self.muted ? 'off' : 'on'}.
+                {switching.from === hostSeat
+                  ? 'The top seat will stay reserved for you.'
+                  : 'Your current seat will become available.'}{' '}
+                Your microphone will stay {self.muted ? 'off' : 'on'}.
                 {switching.board && !session.host && ' You’ll be able to play and scroll the piano.'}
                 {self.seat === view.onBoard && !session.host && ' You’ll give up piano controls.'}
               </>

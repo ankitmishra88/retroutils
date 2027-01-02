@@ -177,7 +177,7 @@
   border-radius: 4px;
 }
 .can-play .piano-window {
-  touch-action: pan-y pinch-zoom;
+  touch-action: none;
 }
 .piano-strip {
   display: flex;
@@ -374,7 +374,7 @@
     padding-block: 10px;
   }
   .piano-bed {
-    height: clamp(114px, 16dvh, 145px);
+    height: clamp(145px, 20dvh, 185px);
     padding: 6px 4px 5px;
     border-radius: 10px;
   }
@@ -515,7 +515,7 @@
     padding-bottom: 5px;
   }
   .piano-room .piano-bed {
-    height: 104px;
+    height: 140px;
   }
   .piano-room .voice-seat {
     font-size: 11px;
@@ -532,5 +532,34 @@
   }
   .piano-room .mic-badge svg {
     height: 10px;
+  }
+}
+@media (max-width: 599px) {
+  .shared-piano {
+    margin-inline: 8px;
+  }
+  .piano-key.natural {
+    font-size: 13px;
+    padding-bottom: 13px;
+  }
+  .piano-key.sharp {
+    height: 57%;
+    width: 66%;
+    right: -33%;
+    font-size: clamp(9px, 2.6vw, 12px);
+  }
+  .piano-key.sharp span {
+    display: block;
+  }
+  /* Don't leave a sliver of a black key on the edge of a whole octave. */
+  .piano-key.sharp[tabindex='-1'] {
+    visibility: hidden;
+  }
+  .piano-navigation button {
+    min-width: 38px;
+    height: 36px;
+  }
+  .piano-navigation input[type='range'] {
+    height: 36px;
   }
 }

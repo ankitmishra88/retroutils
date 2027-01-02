@@ -2,7 +2,7 @@
 // the handshake on one protocol so they only join compatible rooms.
 export const roomProtocol = 4
 export const guestSeats = 8
-// Keep guest numbers stable. Only succession can assign the host seat.
+// Keep guest numbers stable. The top seat is reserved for the current host.
 export const hostSeat = guestSeats
 export const seats = guestSeats + 1
 export interface Member {
@@ -111,15 +111,25 @@ export class Stage {
     this.members.set(id, member)
     return member
   }
-  take(member: Member, seat: number) {
-    if (!validSeat(seat) || this.members.get(member.id) !== member || member.seat !== null) return false
+  private assign(member: Member, seat: number) {
+    if (this.members.get(member.id) !== member) return false
+    if (seat === hostSeat ? member !== this.members.values().next().value : !validSeat(seat)) return false
     for (const other of this.members.values()) if (other.seat === seat) return false
     member.seat = seat
-    member.muted = this.onBoard === seat
     return true
   }
+  take(member: Member, seat: number) {
+    if (member.seat !== null || !this.assign(member, seat)) return false
+    member.muted = this.onBoard === seat || member === this.members.values().next().value
+    return true
+  }
+  move(member: Member, from: number, seat: number) {
+    // Check the destination before changing the participant's existing seat.
+    // An occupied or stale target must not interrupt their microphone.
+    return member.seat !== null && member.seat === from && this.assign(member, seat)
+  }
   stand(member: Member) {
-    if (member.seat !== hostSeat) member.seat = null
+    member.seat = null
     member.muted = true
   }
   snapshot(): Roster {
@@ -138,8 +148,8 @@ export function readRoster(value: Roster, me: number): Roster {
   const members = value.members.map(({ id, seat, muted, returning }, index) => {
     if (!Number.isSafeInteger(id) || id < 0 || ids.has(id) || typeof muted !== 'boolean') throw Error()
     ids.add(id)
-    if (index === 0) {
-      if (seat !== hostSeat) throw Error()
+    if (seat === hostSeat) {
+      if (index !== 0) throw Error()
     } else if (seat !== null) {
       if (!validSeat(seat) || taken.has(seat)) throw Error()
       taken.add(seat)

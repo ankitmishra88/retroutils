@@ -113,7 +113,7 @@ test('public rooms appear on other browsers, hide when locked, and allow listene
   await expect(join).toBeVisible()
   await expect(guest.getByText(name, { exact: true })).toHaveCount(1)
   await host.getByLabel('Room mode').selectOption('piano')
-  await expect(guest.locator('.listing-mode')).toHaveText('Piano Learning Room')
+  await expect(guest.locator('.listing-mode')).toHaveText('Midi fun room')
   expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   await host.getByLabel('Room mode').selectOption('chill')
   await expect(guest.locator('.listing-mode')).toHaveCount(0)

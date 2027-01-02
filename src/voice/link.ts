@@ -22,6 +22,7 @@ export interface RoomState {
   hostKeys?: Keys
   boardKeys?: Keys
   pianoOffset?: number
+  hostPosition?: number | null
 }
 export type Control =
   | RoomState
@@ -33,7 +34,7 @@ export type Control =
   | { type: 'sync' }
   | { type: 'left' }
   | { type: 'say'; text: string }
-  | { type: 'take'; seat: number; board?: boolean }
+  | { type: 'take'; seat: number; board?: boolean; from?: number }
   | { type: 'busy' }
   | { type: 'stand' }
   | { type: 'mute'; muted: boolean }

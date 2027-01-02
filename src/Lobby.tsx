@@ -126,7 +126,7 @@ export default function Lobby({ profileButton, busy, error, saved, temporary, sa
                     </div>
                     <div className="min-w-0">
                       <h3 dir="auto">{room.title}</h3>
-                      {room.piano && <span className="listing-mode">Piano Learning Room</span>}
+                      {room.piano && <span className="listing-mode">Midi fun room</span>}
                       <p>
                         <Users size={14} />
                         {room.people} {room.people === 1 ? 'person' : 'people'}
@@ -202,6 +202,14 @@ export default function Lobby({ profileButton, busy, error, saved, temporary, sa
   )
 }
 
+function HostMicNotice() {
+  return (
+    <p className="host-mic-notice">
+      <Mic size={14} /> Your mic starts on if allowed.
+    </p>
+  )
+}
+
 function RoomPanel({
   saved,
   busy,
@@ -246,7 +254,7 @@ function RoomPanel({
           {saved.piano && (
             <p>
               <Piano size={15} />
-              Piano Learning Room
+              Midi fun room
             </p>
           )}
         </div>
@@ -259,6 +267,7 @@ function RoomPanel({
                 ? 'Your room settings are temporary for this visit.'
                 : 'This browser remembers your room name and settings.'}
         </p>
+        {!saved.activeInvite && <HostMicNotice />}
         <button className="primary" disabled={busy} onClick={() => open(saved)}>
           {opening ? <LoaderCircle size={19} className="animate-spin" /> : <AudioLines size={19} />}
           {opening ? 'Connecting…' : saved.activeInvite ? 'Rejoin room' : 'Open my room'}
@@ -320,6 +329,7 @@ function RoomPanel({
               : 'Public by default. Anyone can see this room on the homepage and join.'}
         </p>
 
+        {!saved && <HostMicNotice />}
         {saved ? (
           <>
             <label className="visibility-switch">

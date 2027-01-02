@@ -7,7 +7,16 @@ import { VoiceLink, type Control, type RoomState, type VoiceConnection } from '.
 import { RelayPairing } from './relayPairing'
 import { ChatLimit, chatText, type ChatMessage } from './chat'
 import { PublicRoom, roomTitle, type Status } from './directory'
-import { nickname, readRoster, roomProtocol, seats, Stage, validSeat, type Roster } from './stage'
+import {
+  hostSeat,
+  nickname,
+  readRoster,
+  roomProtocol,
+  seats,
+  Stage,
+  validSeat,
+  type Roster,
+} from './stage'
 import {
   memberNumber,
   readProfile,
@@ -342,6 +351,9 @@ export class RoomSession {
       this.remember(this.owned)
       this.patch({ ...roster, me: roster.members[0].id, link: this.invite, offline: false })
       this.monitor()
+      // Only the person opening a fresh room starts live. A reconnect or
+      // change of host must preserve any deliberate mute or listener choice.
+      void this.requestMic(hostSeat, true)
     } else if (this.view.offline || !this.view.link) this.patch({ offline: false, link: this.invite })
     this.list()
   }
@@ -617,9 +629,14 @@ export class RoomSession {
   }
 
   private stateFor(id: number, roster: Roster): RoomState {
+    // Existing v4 tabs require the host at the top. Carry a new placement
+    // separately so an older tab can stay connected while the host moves.
+    const [host, ...guests] = roster.members
+    const moved = host.seat !== hostSeat
     return {
       type: 'roster',
-      roster,
+      roster: moved ? { ...roster, members: [{ ...host, seat: hostSeat }, ...guests] } : roster,
+      hostPosition: moved ? host.seat : undefined,
       hostKeys: this.view.hostKeys,
       boardKeys: this.view.boardKeys,
       pianoOffset: this.view.pianoOffset,
@@ -648,6 +665,7 @@ export class RoomSession {
     }
   }
   private acceptRoster(state: RoomState) {
+    if (state.hostPosition !== undefined) state.roster.members[0].seat = state.hostPosition
     const roster = readRoster(state.roster, state.me)
     if (
       !roster.members.length ||
@@ -788,6 +806,8 @@ export class RoomSession {
           })
         return
       case 'busy':
+        if (this.me && this.me.seat !== null)
+          return this.patch({ warning: 'That seat is no longer available. You kept your seat.' })
         return this.release('Another speaker took that seat. Pick an empty seat.')
     }
   }
@@ -809,7 +829,9 @@ export class RoomSession {
       case 'take':
         if ((event.board === true) !== (event.seat === this.stage.onBoard))
           return link.send({ type: 'busy' })
-        if (!this.stage.take(member, event.seat)) return link.send({ type: 'busy' })
+        if (event.from !== undefined) {
+          if (!this.stage.move(member, event.from, event.seat)) return link.send({ type: 'busy' })
+        } else if (!this.stage.take(member, event.seat)) return link.send({ type: 'busy' })
         break
       case 'stand':
         this.stage.stand(member)
@@ -889,18 +911,33 @@ export class RoomSession {
     this.patch({ messages: [...this.view.messages.slice(-149), message] })
   }
 
+  switchSeat(from: number, seat: number) {
+    if (!this.me || this.ended || this.me.seat !== from || this.view.requesting !== null) return
+    if (!validSeat(seat) && !(this.host && seat === hostSeat)) return
+    this.patch({ warning: '' })
+    if (this.host) {
+      if (this.stage.move(this.me, from, seat)) this.publish()
+      else this.patch({ warning: 'That seat is no longer available. You kept your seat.' })
+    } else
+      this.links.get(this.leader)?.send({ type: 'take', from, seat, board: seat === this.view.onBoard })
+  }
   take(seat: number) {
     if (
       !this.me ||
       this.ended ||
-      !validSeat(seat) ||
+      (!validSeat(seat) && !(this.host && seat === hostSeat)) ||
       this.me.seat !== null ||
       this.view.requesting !== null
     )
       return
     this.resume()
+    if (this.host) {
+      if (!this.stage.take(this.me, seat)) return
+      this.publish()
+      if (seat !== this.view.onBoard) return this.requestMic(seat, true)
+      return
+    }
     if (seat === this.view.onBoard) {
-      if (this.host) return
       this.patch({ requesting: seat, warning: '' })
       this.requestSeat(seat, true)
       return
@@ -930,12 +967,7 @@ export class RoomSession {
       const track = stream.getAudioTracks()[0]
       this.track = track
       track.enabled = false
-      track.onended = () =>
-        this.stand(
-          this.host
-            ? 'Your microphone disconnected. Select Unmute to try again.'
-            : 'Your microphone disconnected. Take a seat to reconnect.',
-        )
+      track.onended = () => this.stand('Your microphone disconnected. Take a seat to reconnect.')
       if (alreadySeated) {
         if (this.me?.seat !== seat) return this.release()
         this.activate()

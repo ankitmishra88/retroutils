@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest'
 import {
+  phoneWindow,
+  phonePosition,
   clampOffset,
   initialOffset,
   keyboard,
@@ -92,4 +94,13 @@ it('remembers a piano room and keeps existing devices in chill mode', () => {
   expect(readRoom({ ...room, piano: true })?.piano).toBe(true)
   expect(readRoom(room)?.piano).toBeFalsy()
   expect(readRoom({ ...room, piano: 'yes' })?.piano).toBeFalsy()
+})
+
+it('magnifies a full octave on phones and keeps the keys at both ends playable', () => {
+  expect(phoneWindow(initialOffset, [])).toBe(23)
+  expect(phoneWindow(0, [21])).toBe(0)
+  expect(phoneWindow(rightEdge, [108])).toBe(45)
+  expect(phoneWindow(initialOffset, [55])).toBe(20)
+  expect(phoneWindow(initialOffset, [72])).toBe(24)
+  for (let i = 0; i <= 45; i++) expect(phoneWindow(phonePosition(i), [])).toBe(i)
 })

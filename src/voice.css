@@ -368,10 +368,23 @@
 .room-self .voice-avatar {
   height: 43px;
 }
-.voice-stage .mic-live {
-  background: #147558;
-  border-color: #147558;
-  box-shadow: 0 3px 9px #157b5620;
+.my-seat .speaker-name > svg:last-child {
+  color: var(--accent);
+}
+.my-seat:hover .seat-circle,
+.my-seat:focus-visible .seat-circle {
+  transform: translateY(-2px);
+}
+.seat-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+.seat-actions > button {
+  flex: 1 0 auto;
+  min-height: 44px;
+  justify-content: center;
 }
 .room-invite {
   display: flex;

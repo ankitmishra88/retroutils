@@ -14,10 +14,11 @@ export const keyboard = Array.from({ length: 88 }, (_, index) => {
   }
 })
 
-// Everyone sees the same twelve white keys, even on different screen sizes.
-// Share the left edge in hundredths of a white key, independent of CSS pixels.
+// The shared position is expressed in hundredths of a full-size white key.
+// Phones magnify one octave within this window without moving other players.
 export const whites = keyboard.filter((k) => !k.black)
 export const windowKeys = 12
+export const phoneKeys = 7
 export const rightEdge = (whites.length - windowKeys) * 100
 export const initialOffset = (whites.findIndex((k) => k.midi === 60) - 3) * 100
 export function validOffset(value: unknown): value is number {
@@ -31,6 +32,27 @@ export function clampOffset(value: number) {
 // simultaneous voices and reject duplicate or out-of-range notes at the link.
 export type Keys = readonly number[]
 export const silent: Keys = []
+
+export function phoneWindow(offset: number, played: Keys) {
+  const limit = whites.length - phoneKeys
+  const start = Math.round((offset * limit) / rightEdge)
+  // Always show whole white keys. Follow notes played on the wider desktop
+  // keyboard, including both surrounding white keys for an accidental.
+  const left = Math.floor(offset / 100)
+  const right = Math.min(whites.length - 1, left + windowKeys - 1)
+  let first = start
+  for (const note of played) {
+    if (note < whites[left].midi || note > whites[right].midi) continue
+    const index = whites.findIndex((k) => k.midi >= note)
+    first = Math.min(first, whites[index].midi === note ? index : index - 1)
+    first = Math.max(first, index - phoneKeys + 1)
+  }
+  return first
+}
+
+export function phonePosition(first: number) {
+  return clampOffset((first * rightEdge) / (whites.length - phoneKeys))
+}
 export function validKeys(notes: unknown): notes is Keys {
   return (
     Array.isArray(notes) &&

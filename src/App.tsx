@@ -552,13 +552,14 @@ function App() {
             </p>
             <h3>2. Sit down to speak</h3>
             <p>
-              The host starts muted in the top center seat. Guests join as listeners and can tap one of
-              eight seats to speak. Allow microphone access when prompted. Guests can stand up to release
-              their microphone and seat. Everyone can use Chat.
+              Opening your room turns on your microphone with permission. Guests join as listeners and can
+              tap an empty seat to speak. Tap your own seat to mute, unmute or leave your seat and keep
+              listening. To move, tap an empty seat and choose Switch seat. The top center seat is
+              reserved for the host.
             </p>
-            <h3>3. Learn piano together</h3>
+            <h3>3. Play piano together</h3>
             <p>
-              The host can switch from Chill Room to Piano Learning Room beside Speakers. Seat 1 becomes
+              The host can switch from Chill Room to Midi fun room beside Speakers. Seat 1 becomes
               OnBoard. Only the host and the guest in that seat can play. Everyone can hear the notes and
               follow the highlighted keys. Purple shows the host and teal shows OnBoard.
             </p>

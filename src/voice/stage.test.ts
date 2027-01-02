@@ -70,3 +70,31 @@ it('allows only STUN for direct browser connections', () => {
   expect(urls.length).toBeGreaterThan(0)
   expect(urls.every((url) => url.startsWith('stun:'))).toBe(true)
 })
+
+it('moves between empty seats atomically, preserves the mic and reserves the top seat', () => {
+  const stage = new Stage()
+  const host = stage.join(),
+    guest = stage.join(),
+    other = stage.join()
+  stage.setPiano(true)
+  host.muted = false
+  expect(stage.take(guest, 2)).toBe(true)
+  expect(stage.take(other, 3)).toBe(true)
+  expect(stage.move(guest, 2, 0)).toBe(true)
+  expect(stage.canPlay(guest.id)).toBe(true)
+  expect(guest.muted).toBe(false)
+  expect(stage.move(other, 3, 0)).toBe(false)
+  expect(other).toMatchObject({ seat: 3, muted: false })
+  expect(stage.move(guest, 2, 4)).toBe(false)
+  guest.muted = true
+  expect(stage.move(guest, 0, 4)).toBe(true)
+  expect(guest.muted).toBe(true)
+  expect(stage.canPlay(guest.id)).toBe(false)
+  expect(stage.move(host, hostSeat, 5)).toBe(true)
+  expect(stage.move(other, 3, hostSeat)).toBe(false)
+  expect(readRoster(stage.snapshot(), guest.id)).toEqual(stage.snapshot())
+  stage.stand(host)
+  expect(host.seat).toBeNull()
+  expect(stage.canPlay(host.id)).toBe(true)
+  expect(stage.take(host, hostSeat)).toBe(true)
+})
